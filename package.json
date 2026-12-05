@@ -30,7 +30,7 @@
     "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@tsconfig/recommended": "^1.0.14",
-    "@types/chrome": "^0.3.9",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
