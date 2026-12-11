@@ -27,7 +27,7 @@
     "scheduler": "^0.28.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@tsconfig/recommended": "^1.0.14",
     "@types/chrome": "^0.3.10",
