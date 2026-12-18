@@ -11,8 +11,8 @@ module.exports = {
         'wa-js': path.join(srcDir, 'wa-js.ts'),
     },
     output: {
-        path: path.join(__dirname, '../dist/js'),
-        filename: '[name].js',
+        path: path.join(__dirname, '../dist'),
+        filename: 'js/[name].js',
     },
     module: {
         rules: [
@@ -48,10 +48,10 @@ module.exports = {
     },
     plugins: [
         new MiniCssExtractPlugin({
-            filename: '../css/[name].css',
+            filename: 'css/[name].css',
         }),
         new CopyPlugin({
-            patterns: [{ from: '.', to: '../', context: 'public' }],
+            patterns: [{ from: '.', context: 'public' }],
             options: {},
         }),
     ],
