@@ -47,8 +47,8 @@
     "tailwindcss": "^4.3.5",
     "ts-loader": "^10.0.0",
     "typescript": "~7.1.2",
-    "webpack": "^5.114.3",
-    "webpack-cli": "^7.3.3",
+    "webpack": "^5.114.4",
+    "webpack-cli": "^8.0.0",
     "webpack-merge": "^6.0.1"
   }
 }
