@@ -1,4 +1,4 @@
-import ChromeMessageContentTypes from "types/ChromeMessageContentTypes";
+import type ChromeMessageContentTypes from "../types/ChromeMessageContentTypes";
 
 type MessageType = Extract<keyof ChromeMessageContentTypes, string>;
 
@@ -6,12 +6,14 @@ type MessageData<K extends MessageType> = {
   source: 'Wppconnect';
   type: K;
   payload: ChromeMessageContentTypes[K]["payload"];
+  requestId?: string;
 };
 
 type MessageDataResponse<K extends MessageType> = {
   source: 'Wppconnect';
   type: `${K}_RESPONSE`;
   payload: ChromeMessageContentTypes[K]["response"];
+  requestId?: string;
 };
 
 type MessageHandler<K extends MessageType> = (
@@ -19,9 +21,18 @@ type MessageHandler<K extends MessageType> = (
 ) => ChromeMessageContentTypes[K]["response"] | Promise<ChromeMessageContentTypes[K]["response"]>;
 
 const MESSAGE_TIMEOUT_MS = 60000;
+let nextRequestId = 0;
+
+function createRequestId(type: string) {
+  nextRequestId += 1;
+  return `${type}-${Date.now()}-${nextRequestId}`;
+}
 
 export default class AsyncChromeMessageManager {
-  constructor(private source: "popup" | "contentScript" | "webpage") {
+  private source: "popup" | "contentScript" | "webpage";
+
+  constructor(source: "popup" | "contentScript" | "webpage") {
+    this.source = source;
     if (this.source === "contentScript") {
       this.forwardMessagesFromWebpageToPopup();
       this.forwardResponsesFromPopupToWebpage();
@@ -69,9 +80,10 @@ export default class AsyncChromeMessageManager {
   private addWebpageMessageHandler<K extends MessageType>(type: K, handler: MessageHandler<K>) {
     window.addEventListener("message", async (event) => {
       if (event.source === window && event.origin === window.location.origin && event.data.type === type && event.data.source === 'Wppconnect') {
+        const requestId = event.data.requestId;
         try {
           const response = await handler(event.data.payload)
-          window.postMessage({ source: 'Wppconnect', type: `${type}_RESPONSE`, payload: response }, window.location.origin);
+          window.postMessage({ source: 'Wppconnect', type: `${type}_RESPONSE`, payload: response, requestId }, window.location.origin);
         } catch (error) {
           console.error(`Wppconnect.AsyncChromeMessageManager.addWebpageMessageHandler ${type}_RESPONSE`, error);
         }
@@ -82,9 +94,10 @@ export default class AsyncChromeMessageManager {
   private addExtensionMessageHandler<K extends MessageType>(type: K, handler: MessageHandler<K>) {
     chrome.runtime.onMessage.addListener(async (message) => {
       if (message.source === 'Wppconnect' && message.type === type) {
+        const requestId = message.requestId;
         try {
           const response = await handler(message.payload);
-          void chrome.runtime.sendMessage({ source: 'Wppconnect', type: `${type}_RESPONSE`, payload: response }).catch((error) => {
+          void chrome.runtime.sendMessage({ source: 'Wppconnect', type: `${type}_RESPONSE`, payload: response, requestId }).catch((error) => {
             if (!this.isReceivingEndError(error)) {
               console.error(`Wppconnect.AsyncChromeMessageManager.addExtensionMessageHandler ${type}_RESPONSE`, error);
             }
@@ -100,7 +113,8 @@ export default class AsyncChromeMessageManager {
     type: K,
     payload: ChromeMessageContentTypes[K]["payload"]
   ): Promise<ChromeMessageContentTypes[K]["response"]> {
-    const message: MessageData<K> = {  source: 'Wppconnect', type, payload };
+    const requestId = createRequestId(type);
+    const message: MessageData<K> = { source: 'Wppconnect', type, payload, requestId };
 
     return new Promise((resolve, reject) => {
       let removeWebpageListener = () => {};
@@ -115,7 +129,7 @@ export default class AsyncChromeMessageManager {
 
       try {
         const listener = (response: MessageDataResponse<K>) => {
-          if (response.source === 'Wppconnect' && response.type === `${type}_RESPONSE`) {
+          if (response.source === 'Wppconnect' && response.type === `${type}_RESPONSE` && response.requestId === requestId) {
             cleanup();
             resolve(response.payload);
           }
@@ -149,7 +163,7 @@ export default class AsyncChromeMessageManager {
   ) {
     window.postMessage(message, window.location.origin);
     const responseListener = (event: MessageEvent) => {
-      if (event.source === window && event.origin === window.location.origin && event.data.source === 'Wppconnect' && event.data.type === `${message.type}_RESPONSE`) {
+      if (event.source === window && event.origin === window.location.origin && event.data.source === 'Wppconnect' && event.data.type === `${message.type}_RESPONSE` && event.data.requestId === message.requestId) {
         listener(event.data);
         window.removeEventListener("message", responseListener);
       }
