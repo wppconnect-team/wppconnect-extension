@@ -6,23 +6,10 @@ import type { ScheduledExecution } from './types/ScheduledExecution';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
 
 const ContentScriptMessageManager = new AsyncChromeMessageManager('contentScript');
+const PageMessageManager = new AsyncChromeMessageManager('webpage');
 const SCHEDULED_EXECUTIONS_KEY = 'scheduledExecutions';
 const SCHEDULE_RESPONSE_TIMEOUT_MS = 60000;
 const scheduledTimers: Record<string, number> = {};
-
-type MessageType = Extract<keyof ChromeMessageContentTypes, string>;
-
-type MessageData<K extends MessageType> = {
-  source: 'Wppconnect';
-  type: K;
-  payload: ChromeMessageContentTypes[K]['payload'];
-};
-
-type MessageDataResponse<K extends MessageType> = {
-  source: 'Wppconnect';
-  type: `${K}_RESPONSE`;
-  payload: ChromeMessageContentTypes[K]['response'];
-};
 
 function executionDetailsFromSchedule(execution: ScheduledExecution): Log['executionDetails'] {
   return {
@@ -109,37 +96,6 @@ async function updateScheduledExecution(id: string, patch: Partial<ScheduledExec
   return updated;
 }
 
-function sendWebpageMessage<K extends MessageType>(
-  type: K,
-  payload: ChromeMessageContentTypes[K]['payload'],
-  timeoutMs = SCHEDULE_RESPONSE_TIMEOUT_MS
-): Promise<ChromeMessageContentTypes[K]['response']> {
-  const message: MessageData<K> = { source: 'Wppconnect', type, payload };
-
-  return new Promise((resolve, reject) => {
-    const timeoutId = window.setTimeout(() => {
-      window.removeEventListener('message', responseListener);
-      reject(new Error(`Wppconnect message timeout: ${type}`));
-    }, timeoutMs);
-
-    const responseListener = (event: MessageEvent<MessageDataResponse<K>>) => {
-      if (
-        event.source === window &&
-        event.origin === window.location.origin &&
-        event.data.source === 'Wppconnect' &&
-        event.data.type === `${type}_RESPONSE`
-      ) {
-        window.clearTimeout(timeoutId);
-        window.removeEventListener('message', responseListener);
-        resolve(event.data.payload);
-      }
-    };
-
-    window.addEventListener('message', responseListener);
-    window.postMessage(message, window.location.origin);
-  });
-}
-
 function getBulkQueueTimeoutMs(messages: Message[]) {
   const delaySeconds = Math.max(...messages.map(message => Number(message.delay) || 0), 0);
   const delayBudgetMs = delaySeconds * 1000 * Math.max(messages.length - 1, 0);
@@ -168,11 +124,11 @@ async function executeScheduledExecution(execution: ScheduledExecution) {
     const payload = execution.payload;
 
     if (payload.kind === 'wajs') {
-      result = await sendWebpageMessage(ChromeMessageTypes.WAJS_LAB_EXECUTE, payload.labPayload);
+      result = await PageMessageManager.sendMessage(ChromeMessageTypes.WAJS_LAB_EXECUTE, payload.labPayload);
       const response = result as ChromeMessageContentTypes[ChromeMessageTypes.WAJS_LAB_EXECUTE]['response'];
       if (!response.ok) throw new Error(response.error || 'Falha ao executar ação agendada.');
     } else if (payload.kind === 'archiveChats') {
-      result = await sendWebpageMessage(ChromeMessageTypes.ARCHIVE_ALL_CHATS, { delayMs: payload.delayMs });
+      result = await PageMessageManager.sendMessage(ChromeMessageTypes.ARCHIVE_ALL_CHATS, { delayMs: payload.delayMs });
     } else {
       const batchId = execution.id;
       const messages: Message[] = payload.contacts.map(contact => ({
@@ -186,10 +142,10 @@ async function executeScheduledExecution(execution: ScheduledExecution) {
       const timeoutMs = getBulkQueueTimeoutMs(messages);
 
       for (const message of messages) {
-        result = await sendWebpageMessage(ChromeMessageTypes.SEND_MESSAGE, message);
+        result = await PageMessageManager.sendMessage(ChromeMessageTypes.SEND_MESSAGE, message);
       }
 
-      const queueStatus = await sendWebpageMessage(
+      const queueStatus = await PageMessageManager.sendMessage(
         ChromeMessageTypes.WAIT_QUEUE_IDLE,
         { timeoutMs, batchId },
         timeoutMs + 10000

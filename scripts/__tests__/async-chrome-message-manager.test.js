@@ -119,3 +119,13 @@ test('extension message handlers echo the request id on responses', async () => 
   assert.equal(response.payload, 'reply:r1')
   assert.equal(response.requestId, 'request-1')
 })
+
+test('sendMessage honours a per-request timeout', async () => {
+  installGlobals()
+  const { default: AsyncChromeMessageManager } = await import(moduleUrl)
+  const client = new AsyncChromeMessageManager('webpage')
+
+  const startedAt = Date.now()
+  await assert.rejects(client.sendMessage('ECHO', { id: 'unanswered' }, 10), /message timeout: ECHO/)
+  assert.ok(Date.now() - startedAt < 400, 'expected the custom 10 ms timeout instead of the 60 s default')
+})

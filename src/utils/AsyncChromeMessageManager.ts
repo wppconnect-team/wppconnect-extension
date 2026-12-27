@@ -111,7 +111,8 @@ export default class AsyncChromeMessageManager {
 
   public async sendMessage<K extends MessageType>(
     type: K,
-    payload: ChromeMessageContentTypes[K]["payload"]
+    payload: ChromeMessageContentTypes[K]["payload"],
+    timeoutMs = MESSAGE_TIMEOUT_MS
   ): Promise<ChromeMessageContentTypes[K]["response"]> {
     const requestId = createRequestId(type);
     const message: MessageData<K> = { source: 'Wppconnect', type, payload, requestId };
@@ -139,7 +140,7 @@ export default class AsyncChromeMessageManager {
         timeoutId = window.setTimeout(() => {
           cleanup();
           reject(new Error(`Wppconnect message timeout: ${type}`));
-        }, MESSAGE_TIMEOUT_MS);
+        }, timeoutMs);
 
         if (this.source !== "popup") {
           removeWebpageListener = this.sendWebpageMessage(message, listener);
