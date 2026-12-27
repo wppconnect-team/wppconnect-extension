@@ -1,4 +1,4 @@
-import { Message } from "types/Message";
+import type { Message } from "types/Message";
 
 const DATABASE_NAME = "WppconnectMessagesDB";
 const MESSAGE_STORE_NAME = "WppconnectMessagesStore";
@@ -84,11 +84,19 @@ export class AsyncStorageManager {
             },
             buttons: messageData.buttons
         });
-        let hash = 0;
-        for (let i = 0; i < serialized.length; i++) {
-            hash = (hash + serialized.charCodeAt(i)) & 0xFFFFFFFF; // Ensure it doesn't overflow
-        }
-        return hash;
+        const fnv1a = (seed: number) => {
+            let hash = seed;
+            for (let i = 0; i < serialized.length; i++) {
+                hash ^= serialized.charCodeAt(i);
+                hash = Math.imul(hash, 0x01000193);
+            }
+            return hash >>> 0;
+        };
+        // Two independent 32-bit FNV-1a passes combined into a 53-bit safe integer.
+        // The previous char-code sum collided for any two messages with the same characters in a different order.
+        const high = fnv1a(0x811c9dc5);
+        const low = fnv1a(0x9e3779b9);
+        return high * 0x200000 + (low & 0x1fffff);
     }
 }
 
