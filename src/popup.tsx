@@ -13,12 +13,12 @@ import { WaJsLabAction, WaJsLabMediaType, WaJsLabPayload, WaJsLabResponse } from
 import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
 import { getActiveLanguage, initI18n } from './utils/i18n';
-import { parseContactInput, summarizeContactInput } from './utils/contacts';
-import { collectFailedMessages } from './utils/queueRetry';
 import ArchiveForm from './components/organisms/ArchiveForm';
 import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
 import MessageForm from './components/organisms/MessageForm';
+import { parseContactInput, summarizeContactInput } from './utils/contacts';
+import { collectFailedMessages } from './utils/queueRetry';
 
 const PopupMessageManager = new AsyncChromeMessageManager('popup');
 
