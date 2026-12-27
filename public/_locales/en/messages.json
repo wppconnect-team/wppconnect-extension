@@ -233,6 +233,18 @@
         "message": "Queue finished",
         "description": "Popup completed queue title"
     },
+    "queuePausedLabel": {
+        "message": "Queue paused",
+        "description": "Popup paused queue title"
+    },
+    "pauseQueueLabel": {
+        "message": "Pause",
+        "description": "Button to pause the running queue"
+    },
+    "resumeQueueLabel": {
+        "message": "Resume",
+        "description": "Button to resume the paused queue"
+    },
     "optionsPageTitle": {
         "message": "Wppconnect settings",
         "description": "Options page title"

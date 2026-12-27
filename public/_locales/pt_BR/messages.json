@@ -233,6 +233,18 @@
         "message": "Fila finalizada",
         "description": "Título do popup de fila concluída"
     },
+    "queuePausedLabel": {
+        "message": "Fila pausada",
+        "description": "Título do popup de fila pausada"
+    },
+    "pauseQueueLabel": {
+        "message": "Pausar",
+        "description": "Botão para pausar a fila em execução"
+    },
+    "resumeQueueLabel": {
+        "message": "Retomar",
+        "description": "Botão para retomar a fila pausada"
+    },
     "optionsPageTitle": {
         "message": "Configurações do Wppconnect",
         "description": "Título da página de opções"
