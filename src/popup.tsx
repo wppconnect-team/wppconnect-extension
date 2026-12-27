@@ -13,6 +13,7 @@ import { WaJsLabAction, WaJsLabMediaType, WaJsLabPayload, WaJsLabResponse } from
 import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
 import { getActiveLanguage, initI18n } from './utils/i18n';
+import { parseContactInput, summarizeContactInput } from './utils/contacts';
 import ArchiveForm from './components/organisms/ArchiveForm';
 import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
@@ -297,6 +298,7 @@ class Popup extends Component<{}, PopupState> {
   contactsLabel = chrome.i18n.getMessage('contactsLabel') || 'Contacts';
   uniqueContactsLabel = chrome.i18n.getMessage('uniqueContactsLabel') || 'Unique';
   totalContactsLabel = chrome.i18n.getMessage('totalContactsLabel') || 'Total';
+  invalidContactsLabel = chrome.i18n.getMessage('invalidContactsLabel') || 'Invalid numbers ignored';
   readyToSendLabel = chrome.i18n.getMessage('readyToSendLabel') || 'Ready to send';
   queueFinishedLabel = chrome.i18n.getMessage('queueFinishedLabel') || 'Queue finished';
   archiveChatsButtonLabel = chrome.i18n.getMessage('archiveChatsButtonLabel') || 'Archive chats';
@@ -866,7 +868,7 @@ class Popup extends Component<{}, PopupState> {
   }
 
   handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
-    this.setState({ contacts: event.target.value.replace(/[^\d\n\t,;]*/g, '') });
+    this.setState({ contacts: event.target.value.replace(/[^\d+\n\t,;().\s-]/g, '') });
   }
 
   handleLabAttachmentChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -894,42 +896,17 @@ class Popup extends Component<{}, PopupState> {
     this.setState({ labAttachment: null });
   }
 
-  getContactList = () => {
-    return this.state.contacts
-      .split(/[\n\t,;]/)
-      .map(str => str.trim().replace(/[\D]*/g, ''))
-      .filter(str => str !== '');
-  }
-
-  getContactSummary = () => {
-    const contactList = this.getContactList();
-    const uniqueContacts = contactList.filter((contact, index) => contactList.indexOf(contact) === index);
-
-    return {
-      total: contactList.length,
-      unique: uniqueContacts.length,
-      duplicated: contactList.length - uniqueContacts.length
-    };
-  }
+  getContactSummary = () => summarizeContactInput(this.state.contacts, this.state.bulkDraft.prefix);
 
   parseContacts = (prefix: number) => {
-    const prefixToString = (prefix === 0 ? '' : prefix).toString();
-    const contactList = this.getContactList();
-    const pristinedContactsWithPrefix = contactList.map(s => prefixToString.concat(s));
-    let duplicatedContacts = 0;
+    const parsed = parseContactInput(this.state.contacts, prefix);
 
-    const contacts = pristinedContactsWithPrefix.filter((contact: string, index: number) => {
-      const result = pristinedContactsWithPrefix.indexOf(contact) === index;
-      if (!result) {
-        duplicatedContacts += 1;
-        PopupMessageManager.sendMessage(ChromeMessageTypes.ADD_LOG, { level: 2, message: this.duplicatedNumberPopup, attachment: false, contact });
-      }
-
-      return result;
+    parsed.duplicates.forEach(contact => {
+      PopupMessageManager.sendMessage(ChromeMessageTypes.ADD_LOG, { level: 2, message: this.duplicatedNumberPopup, attachment: false, contact });
     });
 
-    this.setState({ duplicatedContacts });
-    return contacts;
+    this.setState({ duplicatedContacts: parsed.duplicates.length });
+    return parsed.contacts;
   }
 
   saveMessageTemplate = () => {
@@ -1886,6 +1863,7 @@ class Popup extends Component<{}, PopupState> {
           {this.renderMiniMetric(this.uniqueContactsLabel, summary.unique)}
           {this.renderMiniMetric(this.duplicatedContactsPopup, summary.duplicated)}
         </div>
+        {summary.invalid > 0 && <p className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100">{this.invalidContactsLabel}: {summary.invalid}</p>}
         <p className="text-xs leading-5 text-slate-500">{this.prefixFooterNotePopup}</p>
       </form>;
     }

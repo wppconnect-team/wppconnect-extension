@@ -521,6 +521,10 @@
         "message": "Cole contatos separados por vírgula, ponto e vírgula ou quebra de linha.",
         "description": "Texto de ajuda dos contatos"
     },
+    "invalidContactsLabel": {
+        "message": "Números inválidos ignorados",
+        "description": "Aviso exibido quando há contatos inválidos colados"
+    },
     "todaySentLabel": {
         "message": "Enviadas hoje",
         "description": "Métrica de envios de hoje"

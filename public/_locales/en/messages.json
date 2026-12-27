@@ -521,6 +521,10 @@
         "message": "Paste contacts separated by comma, semicolon or line break.",
         "description": "Contacts helper text"
     },
+    "invalidContactsLabel": {
+        "message": "Invalid numbers ignored",
+        "description": "Warning label shown when pasted contacts are invalid"
+    },
     "todaySentLabel": {
         "message": "Sent today",
         "description": "Sent today summary metric"
