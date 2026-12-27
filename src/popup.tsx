@@ -11,6 +11,7 @@ import type { Attachment } from './types/Attachment';
 import type { ScheduledExecution } from './types/ScheduledExecution';
 import { WaJsLabAction, WaJsLabMediaType, WaJsLabPayload, WaJsLabResponse } from './types/WaJsLab';
 import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
+import compareVersions from './utils/compareVersions';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
 import { getActiveLanguage, initI18n } from './utils/i18n';
 import ArchiveForm from './components/organisms/ArchiveForm';
@@ -739,20 +740,6 @@ class Popup extends Component<{}, PopupState> {
 
   getCurrentExtensionVersion = () => chrome.runtime.getManifest().version || '0.0.0'
 
-  compareVersions = (left: string, right: string) => {
-    const parse = (value: string) => value.replace(/^v/i, '').split(/[.-]/).map(part => Number.parseInt(part, 10) || 0);
-    const leftParts = parse(left);
-    const rightParts = parse(right);
-    const length = Math.max(leftParts.length, rightParts.length);
-
-    for (let index = 0; index < length; index++) {
-      const diff = (leftParts[index] || 0) - (rightParts[index] || 0);
-      if (diff !== 0) return diff;
-    }
-
-    return 0;
-  }
-
   checkForExtensionUpdate = async () => {
     this.setState({ updateChecking: true, updateError: undefined });
 
@@ -782,7 +769,7 @@ class Popup extends Component<{}, PopupState> {
           releaseUrl: release.html_url || EXTENSION_RELEASES_URL,
           assetUrl: zipAsset?.browser_download_url,
           publishedAt: release.published_at,
-          updateAvailable: this.compareVersions(latestVersion, currentVersion) > 0,
+          updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
           checkedAt: Date.now()
         }
       });
