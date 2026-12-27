@@ -5,7 +5,7 @@ interface QueueItem<T = any> {
     detail: T;
 }
 
-class AsyncEventQueue {
+export class AsyncEventQueue {
     private queue: QueueItem[] = [];
     private isProcessing: boolean = false;
     private startTime: number = 0;
@@ -31,6 +31,7 @@ class AsyncEventQueue {
 
         if (!this.isProcessing) {
             this.aborted = false;
+            this.remainingItems = 0;
             this.isProcessing = true;
             this.startTime = Date.now();
             this.endTime = 0;
@@ -39,6 +40,11 @@ class AsyncEventQueue {
             this.items = [];
 
             window.setTimeout(() => void this.process(), 0);
+        } else if (this.aborted) {
+            // stop() already discarded everything queued before it. Work added after
+            // the stop must still run once the in-flight handler settles.
+            this.aborted = false;
+            this.remainingItems = 0;
         }
 
         return this.getStatus();
@@ -54,7 +60,6 @@ class AsyncEventQueue {
                 }
 
                 if (this.aborted) {
-                    this.remainingItems = this.queue.length;
                     this.queue = [];
                     break;
                 }
@@ -97,7 +102,6 @@ class AsyncEventQueue {
                         }
 
                         if (this.aborted) {
-                            this.remainingItems = this.queue.length;
                             this.queue = [];
                             break;
                         }
@@ -128,6 +132,8 @@ class AsyncEventQueue {
     }
 
     public stop() {
+        this.remainingItems = this.queue.length;
+        this.queue = [];
         this.aborted = true;
         if (this.paused) {
             this.resume();
@@ -151,6 +157,9 @@ class AsyncEventQueue {
         const activeItemCount = this.activeItem && (!batchId || this.activeItemDetail?.batchId === batchId) ? 1 : 0;
         const processedItems = completedItems.filter(item => !item.error).length;
         const failedItems = completedItems.filter(item => item.error).length;
+        const remainingItems = batchId
+            ? queueItems.length + activeItemCount
+            : this.aborted ? this.remainingItems : this.queue.length + activeItemCount;
 
         return {
             elapsedTime: this.isProcessing ? Date.now() - this.startTime : this.endTime - this.startTime,
@@ -160,10 +169,8 @@ class AsyncEventQueue {
             waiting: this.waiting === false ? this.waiting : Date.now() - this.waiting,
             processedItems: batchId ? processedItems : this.processedItems,
             failedItems: batchId ? failedItems : this.failedItems,
-            remainingItems: batchId
-                ? queueItems.length + activeItemCount
-                : this.aborted ? this.remainingItems : this.queue.length + activeItemCount,
-            totalItems: (batchId ? processedItems + failedItems : this.processedItems + this.failedItems) + queueItems.length + activeItemCount,
+            remainingItems,
+            totalItems: (batchId ? processedItems + failedItems : this.processedItems + this.failedItems) + remainingItems,
         };
     }
 }
