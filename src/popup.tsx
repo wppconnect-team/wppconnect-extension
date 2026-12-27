@@ -14,6 +14,7 @@ import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
 import { getActiveLanguage, initI18n } from './utils/i18n';
 import { parseContactInput, summarizeContactInput } from './utils/contacts';
+import { collectFailedMessages } from './utils/queueRetry';
 import ArchiveForm from './components/organisms/ArchiveForm';
 import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
@@ -306,6 +307,7 @@ class Popup extends Component<{}, PopupState> {
   queuePausedLabel = chrome.i18n.getMessage('queuePausedLabel') || 'Queue paused';
   pauseQueueLabel = chrome.i18n.getMessage('pauseQueueLabel') || 'Pause';
   resumeQueueLabel = chrome.i18n.getMessage('resumeQueueLabel') || 'Resume';
+  retryFailedLabel = chrome.i18n.getMessage('retryFailedLabel') || 'Retry failed';
   archiveChatsButtonLabel = chrome.i18n.getMessage('archiveChatsButtonLabel') || 'Archive chats';
   archiveChatsConfirmLabel = chrome.i18n.getMessage('archiveChatsConfirmLabel') || 'Archive all non-archived chats?';
   archiveConfirmDescriptionLabel = chrome.i18n.getMessage('archiveConfirmDescriptionLabel') || 'This will process every visible non-archived WhatsApp Web chat that can be archived.';
@@ -1114,6 +1116,17 @@ class Popup extends Component<{}, PopupState> {
     }).catch((error) => {
       this.setState({ connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel });
     });
+  }
+
+  retryFailedMessages = () => {
+    const failedMessages = collectFailedMessages(this.state.status);
+    if (failedMessages.length === 0) return;
+
+    failedMessages.forEach(message => {
+      PopupMessageManager.sendMessage(ChromeMessageTypes.SEND_MESSAGE, message)
+        .catch((error) => this.setState({ connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel }));
+    });
+    this.setState(this.finishOperationState({ confirmed: false, activeOperation: 'send', queuePaused: false }));
   }
 
   startSendMessages = () => {
@@ -2843,7 +2856,7 @@ class Popup extends Component<{}, PopupState> {
           {extraAction && <Button className="flex-1" variant={extraAction.variant || 'secondary'} type="button" onClick={extraAction.onClick}>
             {extraAction.label}
           </Button>}
-          <Button className="flex-1" variant={isProcessing ? 'danger' : 'primary'} type="button" onClick={isProcessing ? cancel : done}>
+          <Button className="flex-1" variant={isProcessing ? 'danger' : extraAction ? 'secondary' : 'primary'} type="button" onClick={isProcessing ? cancel : done}>
             {isProcessing ? this.cancelButtonLabel : this.okButtonLabel}
           </Button>
         </div>
@@ -2856,6 +2869,16 @@ class Popup extends Component<{}, PopupState> {
     const status = this.state.status;
     const isProcessing = Boolean(status?.isProcessing);
     const paused = isProcessing && this.state.queuePaused;
+    const failedMessages = isProcessing ? [] : collectFailedMessages(status);
+    const action = isProcessing ? {
+      label: paused ? this.resumeQueueLabel : this.pauseQueueLabel,
+      onClick: this.toggleQueuePause,
+      variant: (paused ? 'primary' : 'secondary') as 'primary' | 'secondary'
+    } : failedMessages.length > 0 ? {
+      label: `${this.retryFailedLabel} (${failedMessages.length})`,
+      onClick: this.retryFailedMessages,
+      variant: 'primary' as const
+    } : undefined;
 
     return this.renderProgressShell(
       isProcessing ? (paused ? this.queuePausedLabel : this.sendingMessagePopup) : this.queueFinishedLabel,
@@ -2871,11 +2894,7 @@ class Popup extends Component<{}, PopupState> {
       () => this.setState({ confirmed: true, activeOperation: undefined }),
       isProcessing,
       undefined,
-      isProcessing ? {
-        label: paused ? this.resumeQueueLabel : this.pauseQueueLabel,
-        onClick: this.toggleQueuePause,
-        variant: paused ? 'primary' : 'secondary'
-      } : undefined,
+      action,
       paused
     );
   }

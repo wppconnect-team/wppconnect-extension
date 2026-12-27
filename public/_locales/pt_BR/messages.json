@@ -245,6 +245,10 @@
         "message": "Retomar",
         "description": "Botão para retomar a fila pausada"
     },
+    "retryFailedLabel": {
+        "message": "Reenviar falhas",
+        "description": "Botão para reenviar itens que falharam na fila"
+    },
     "optionsPageTitle": {
         "message": "Configurações do Wppconnect",
         "description": "Título da página de opções"

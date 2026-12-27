@@ -245,6 +245,10 @@
         "message": "Resume",
         "description": "Button to resume the paused queue"
     },
+    "retryFailedLabel": {
+        "message": "Retry failed",
+        "description": "Button to retry failed queue items"
+    },
     "optionsPageTitle": {
         "message": "Wppconnect settings",
         "description": "Options page title"
