@@ -1,10 +1,10 @@
+import { createScheduledExecutionStore } from './utils/ScheduledExecutionStore';
 import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import type ChromeMessageContentTypes from './types/ChromeMessageContentTypes';
 import type Log from './types/Log';
 import type { Message } from './types/Message';
 import type { ScheduledExecution } from './types/ScheduledExecution';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
-import { createScheduledExecutionStore } from './utils/ScheduledExecutionStore';
 
 const ContentScriptMessageManager = new AsyncChromeMessageManager('contentScript');
 const SCHEDULED_EXECUTIONS_KEY = 'scheduledExecutions';
