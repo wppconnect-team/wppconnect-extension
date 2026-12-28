@@ -1045,9 +1045,12 @@ async function sendMessage({ contact, hash, scheduledAt }: { contact: string, ha
 
 async function addToQueue(message: Message) {
     try {
-        const messageHash = AsyncStorageManager.calculateMessageHash(message);
-        await storageManager.storeMessage(message, messageHash);
-        asyncQueue.add({ eventHandler: sendMessage, detail: { contact: message.contact, hash: messageHash, delay: message.delay, scheduledAt: message.scheduledAt, batchId: message.batchId } });
+        const retainedHash = typeof message.hash === 'number' && Number.isFinite(message.hash) ? message.hash : undefined;
+        const messageHash = retainedHash ?? AsyncStorageManager.calculateMessageHash(message);
+        if (retainedHash === undefined) {
+            await storageManager.storeMessage(message, messageHash);
+        }
+        asyncQueue.add({ eventHandler: sendMessage, detail: { contact: message.contact, hash: messageHash, delay: message.delay, scheduledAt: retainedHash === undefined ? message.scheduledAt : undefined, batchId: message.batchId } });
         return true;
     } catch (error) {
         if (error instanceof Error) {

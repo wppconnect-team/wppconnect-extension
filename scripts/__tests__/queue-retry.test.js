@@ -50,3 +50,25 @@ test('returns no retry payloads when the queue status is missing or has no failu
   assert.deepEqual(collectFailedMessages(undefined), [])
   assert.deepEqual(collectFailedMessages({ items: [] }), [])
 })
+
+test('collects hash-based failed items using the QUEUE_STATUS detail shape', async () => {
+  const { collectFailedMessages } = await import(moduleUrl)
+  const status = {
+    isProcessing: false,
+    totalItems: 2,
+    processedItems: 1,
+    remainingItems: 0,
+    elapsedTime: 100,
+    sendingMessage: false,
+    waiting: false,
+    failedItems: 1,
+    items: [
+      { detail: { contact: '5511999999999', hash: 7, delay: 1, batchId: 'batch-1' }, elapsedTime: 10 },
+      { detail: { contact: '5511888888888', hash: 42, delay: 2, scheduledAt: 123, batchId: 'batch-1' }, elapsedTime: 10, error: 'Number not on WhatsApp' }
+    ]
+  }
+
+  assert.deepEqual(collectFailedMessages(status), [
+    { contact: '5511888888888', message: '', attachment: null, buttons: [], delay: 2, hash: 42 }
+  ])
+})

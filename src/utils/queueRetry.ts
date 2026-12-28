@@ -3,6 +3,7 @@ import type { Message } from '../types/Message';
 type QueueItemLike = {
   detail?: {
     contact?: unknown;
+    hash?: unknown;
     message?: unknown;
     attachment?: unknown;
     buttons?: unknown;
@@ -10,7 +11,6 @@ type QueueItemLike = {
   } | null;
   error?: string;
 };
-
 type QueueStatusLike = {
   items?: QueueItemLike[];
 };
@@ -26,13 +26,15 @@ export function collectFailedMessages(status?: QueueStatusLike): Message[] {
     const contact = detail.contact.trim();
     if (!contact) return retryable;
 
-    retryable.push({
+    const retry: Message = {
       contact,
       message: typeof detail.message === 'string' ? detail.message : '',
       attachment: (detail.attachment as Message['attachment']) ?? null,
       buttons: Array.isArray(detail.buttons) ? detail.buttons as Message['buttons'] : [],
       delay: typeof detail.delay === 'number' && Number.isFinite(detail.delay) ? detail.delay : 0
-    });
+    };
+    if (typeof detail.hash === 'number' && Number.isFinite(detail.hash)) retry.hash = detail.hash;
+    retryable.push(retry);
     return retryable;
   }, []);
 }
