@@ -129,6 +129,13 @@ export function moveMenuIndex(current: number, delta: number, count: number): nu
   return ((current + delta) % count + count) % count;
 }
 
+export function getFocusTrapIndex(currentIndex: number, shiftKey: boolean, count: number): number {
+  if (count <= 0) return -1;
+  if (currentIndex < 0 || currentIndex >= count) return shiftKey ? count - 1 : 0;
+  if (shiftKey) return currentIndex === 0 ? count - 1 : currentIndex - 1;
+  return currentIndex === count - 1 ? 0 : currentIndex + 1;
+}
+
 export function pushRecentModule(recent: string[], moduleId: string, max = 4): string[] {
   if (!moduleId) return recent.slice(0, Math.max(1, max));
   return [moduleId, ...recent.filter(id => id !== moduleId)].slice(0, Math.max(1, max));

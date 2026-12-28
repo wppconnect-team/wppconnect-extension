@@ -13,7 +13,7 @@ import { WaJsLabAction, WaJsLabMediaType, WaJsLabPayload, WaJsLabResponse } from
 import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
 import { getActiveLanguage, initI18n } from './utils/i18n';
-import { MODULE_GROUPS, filterMenuItems, getActionGroupKey, getActionHomeModule, groupMenuItems, moveMenuIndex, parseRecentModules, pushRecentModule } from './utils/popupMenus';
+import { MODULE_GROUPS, filterMenuItems, getActionGroupKey, getActionHomeModule, getFocusTrapIndex, groupMenuItems, moveMenuIndex, parseRecentModules, pushRecentModule } from './utils/popupMenus';
 import ArchiveForm from './components/organisms/ArchiveForm';
 import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
@@ -599,6 +599,7 @@ class Popup extends Component<{}, PopupState> {
   archiveStatusListener = 0;
   logListener = 0;
   scheduledStatusListener = 0;
+  commandPaletteOpener: HTMLElement | null = null;
 
   actions: Array<{ value: PopupAction, label: string, icon: UiIcon, labAction?: WaJsLabAction, needsChat?: boolean, needsContact?: boolean, needsText?: boolean, optionalText?: boolean, needsAttachment?: boolean, mediaType?: WaJsLabMediaType }> = [
     { value: 'sendMessage', label: this.functionSendMessageLabel, icon: 'send' },
@@ -671,7 +672,7 @@ class Popup extends Component<{}, PopupState> {
   handleGlobalKeyDown = (event: KeyboardEvent) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      this.openCommandPalette();
+      this.openCommandPalette(document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
       return;
     }
     if (event.key === 'Escape') {
@@ -1456,7 +1457,7 @@ class Popup extends Component<{}, PopupState> {
       archiveConfirmOpen: false,
       connectionError: undefined,
       labText: defaultAction === 'openNewChat' ? '' : state.labText
-    }));
+    }), this.restoreCommandPaletteFocus);
   }
 
   openAction = (action: PopupAction) => {
@@ -1475,7 +1476,7 @@ class Popup extends Component<{}, PopupState> {
       archiveConfirmOpen: false,
       connectionError: undefined,
       labText: action === 'openNewChat' ? '' : state.labText
-    }));
+    }), this.restoreCommandPaletteFocus);
   }
 
   selectAction = (action: PopupAction | '') => {
@@ -1513,7 +1514,16 @@ class Popup extends Component<{}, PopupState> {
     return { groups, flat };
   }
 
-  openCommandPalette = () => {
+  restoreCommandPaletteFocus = () => {
+    const opener = this.commandPaletteOpener;
+    this.commandPaletteOpener = null;
+    if (opener && opener.isConnected) opener.focus();
+  }
+
+  openCommandPalette = (opener?: HTMLElement) => {
+    if (!this.state.commandOpen) {
+      this.commandPaletteOpener = opener || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    }
     this.setState({
       commandOpen: true,
       commandQuery: '',
@@ -1525,7 +1535,23 @@ class Popup extends Component<{}, PopupState> {
   }
 
   closeCommandPalette = () => {
-    this.setState({ commandOpen: false, commandQuery: '', commandIndex: 0 });
+    this.setState({ commandOpen: false, commandQuery: '', commandIndex: 0 }, this.restoreCommandPaletteFocus);
+  }
+
+  handleCommandDialogKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input, button, [href], select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter(element => !element.hasAttribute('disabled') && element.tabIndex !== -1 && (element.offsetWidth > 0 || element.offsetHeight > 0 || element === document.activeElement));
+    if (focusable.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
+    const nextIndex = getFocusTrapIndex(currentIndex, event.shiftKey, focusable.length);
+    if (nextIndex >= 0) {
+      event.preventDefault();
+      focusable[nextIndex].focus();
+    }
   }
 
   getCommandItems = (): CommandItem[] => {
@@ -2070,7 +2096,7 @@ class Popup extends Component<{}, PopupState> {
       className="absolute inset-0 z-50 flex items-start justify-center bg-slate-950/75 px-4 pt-14 backdrop-blur-sm"
       onMouseDown={(event) => { if (event.target === event.currentTarget) this.closeCommandPalette(); }}
     >
-      <div role="dialog" aria-modal="true" aria-label={this.searchModulesLabel} className="w-full max-w-[29rem] overflow-hidden rounded-2xl border border-white/12 bg-slate-950 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={this.searchModulesLabel} onKeyDown={this.handleCommandDialogKeyDown} className="w-full max-w-[29rem] overflow-hidden rounded-2xl border border-white/12 bg-slate-950 shadow-2xl">
         <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
           <Icon name="search" className="h-4 w-4 shrink-0 text-emerald-300" />
           <input
@@ -2139,7 +2165,7 @@ class Popup extends Component<{}, PopupState> {
         <div className="flex shrink-0 items-center gap-2">
           {showNavigation && <button
             type="button"
-            onClick={this.openCommandPalette}
+            onClick={(event) => this.openCommandPalette(event.currentTarget)}
             aria-label={this.searchModulesLabel}
             title={`${this.searchModulesLabel} (Ctrl+K)`}
             className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/10 bg-slate-950/45 px-2.5 text-xs font-semibold text-slate-300 transition hover:border-emerald-400/35 hover:text-white"

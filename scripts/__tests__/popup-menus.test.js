@@ -62,6 +62,18 @@ test('moveMenuIndex wraps around and handles empty lists', async () => {
   assert.equal(moveMenuIndex(0, 1, 0), -1)
 })
 
+test('getFocusTrapIndex keeps Shift+Tab and Tab inside the command palette', async () => {
+  const { getFocusTrapIndex } = await import(moduleUrl)
+
+  assert.equal(getFocusTrapIndex(0, true, 3), 2)
+  assert.equal(getFocusTrapIndex(2, false, 3), 0)
+  assert.equal(getFocusTrapIndex(0, false, 3), 1)
+  assert.equal(getFocusTrapIndex(2, true, 3), 1)
+  assert.equal(getFocusTrapIndex(-1, false, 3), 0)
+  assert.equal(getFocusTrapIndex(-1, true, 3), 2)
+  assert.equal(getFocusTrapIndex(0, false, 0), -1)
+})
+
 test('pushRecentModule deduplicates, moves to front and caps the list', async () => {
   const { pushRecentModule } = await import(moduleUrl)
 
