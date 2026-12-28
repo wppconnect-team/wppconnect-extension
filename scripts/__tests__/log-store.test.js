@@ -97,3 +97,64 @@ test('a failed read does not block later appends', async () => {
 
   assert.deepEqual(storage.snapshot().map(log => log.id), ['log-existing', 'log-ok'])
 })
+
+function createSharedLock () {
+  let tail = Promise.resolve()
+  return async (_name, callback) => {
+    const previous = tail
+    let release
+    tail = new Promise(resolve => { release = resolve })
+    await previous
+    try {
+      return await callback()
+    } finally {
+      release()
+    }
+  }
+}
+
+test('two store instances backed by the same storage keep entries from both tabs', async () => {
+  const { createLogStore } = await import(moduleUrl)
+  const storage = createDelayedStorage([], 3)
+  const runExclusive = createSharedLock()
+  const tabA = createLogStore(storage, undefined, runExclusive)
+  const tabB = createLogStore(storage, undefined, runExclusive)
+
+  await Promise.all([
+    ...Array.from({ length: 10 }, (_, index) => tabA.append(entry(`a-${index}`))),
+    ...Array.from({ length: 10 }, (_, index) => tabB.append(entry(`b-${index}`)))
+  ])
+
+  const stored = storage.snapshot()
+  assert.equal(stored.length, 20)
+  assert.deepEqual(new Set(stored.map(log => log.id)), new Set([
+    ...Array.from({ length: 10 }, (_, index) => `log-a-${index}`),
+    ...Array.from({ length: 10 }, (_, index) => `log-b-${index}`)
+  ]))
+})
+
+test('chrome storage adapter rejects failed log writes reported via lastError', async () => {
+  const { createLogStorage, createLogStore } = await import(moduleUrl)
+  let runtimeError
+  let failWrites = true
+  let stored = []
+  const area = {
+    get (_keys, callback) {
+      callback({ logs: stored.slice() })
+    },
+    set (items, callback) {
+      if (failWrites) runtimeError = { message: 'QUOTA_BYTES quota exceeded' }
+      else stored = items.logs.slice()
+      callback()
+      runtimeError = undefined
+    }
+  }
+  const storage = createLogStorage(area, () => runtimeError, 'logs')
+  const store = createLogStore(storage)
+
+  await assert.rejects(store.append(entry('quota')), /QUOTA_BYTES quota exceeded/)
+  failWrites = false
+  await store.append(entry('ok'))
+
+  assert.deepEqual((await storage.getLogs()).map(log => log.id), ['log-ok'])
+})

@@ -4,7 +4,7 @@ import type Log from './types/Log';
 import type { Message } from './types/Message';
 import type { ScheduledExecution } from './types/ScheduledExecution';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
-import { createLogStore } from './utils/LogStore';
+import { createLogStorage, createLogStore } from './utils/LogStore';
 
 const ContentScriptMessageManager = new AsyncChromeMessageManager('contentScript');
 const SCHEDULED_EXECUTIONS_KEY = 'scheduledExecutions';
@@ -69,16 +69,10 @@ function deliverWebhookLog(log: Log) {
   });
 }
 
-const logStorage = createLogStore({
-  getLogs: () => new Promise<Log[]>((resolve) => {
-    chrome.storage.local.get<{ logs: Log[] }>({ logs: [] }, data => {
-      resolve(Array.isArray(data.logs) ? data.logs : []);
-    });
-  }),
-  setLogs: logs => new Promise<void>((resolve) => {
-    chrome.storage.local.set({ logs }, () => resolve());
-  })
-});
+const logStorage = createLogStore(createLogStorage({
+  get: (keys, callback) => chrome.storage.local.get(keys, callback),
+  set: (items, callback) => chrome.storage.local.set(items, callback)
+}, () => chrome.runtime.lastError, 'logs'));
 
 function addLog({ id, level, message, attachment = false, contact, executionDetails }: Log) {
   const nextLog: Log = {
