@@ -21,8 +21,10 @@ import MessageButtonsForm from './components/organisms/MessageButtonsForm';
 import MessageForm from './components/organisms/MessageForm';
 import { parseContactInput, summarizeContactInput } from './utils/contacts';
 import { collectFailedMessages } from './utils/queueRetry';
+import { createLogClient } from './utils/LogStore';
 
 const PopupMessageManager = new AsyncChromeMessageManager('popup');
+const PopupLogClient = createLogClient(chrome.runtime);
 
 const createLocalArchiveStatus = (phase: ArchiveStatus['phase'], error?: string): ArchiveStatus => ({
   isProcessing: phase === 'starting' || phase === 'listing' || phase === 'archiving',
@@ -902,20 +904,16 @@ class Popup extends Component<{}, PopupState> {
   }
 
   addLocalLog = (log: Omit<Log, 'date'>) => {
-    chrome.storage.local.get<{ logs: Log[] }>({ logs: [] }, data => {
-      const nextLog = {
-        id: log.id || `log-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-        ...log,
-        date: new Date().toLocaleString()
-      };
-      const logs = [
-        ...(data.logs || []),
-        nextLog
-      ].slice(-300);
-      chrome.storage.local.set({ logs }, () => {
-        this.setState({ logs });
-        this.deliverWebhookLog(nextLog);
-      });
+    const nextLog: Log = {
+      id: log.id || `log-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      ...log,
+      date: new Date().toLocaleString()
+    };
+    PopupLogClient.append(nextLog).then((logs) => {
+      this.setState({ logs });
+      this.deliverWebhookLog(nextLog);
+    }).catch((error) => {
+      console.error('Wppconnect.addLocalLog', error);
     });
   }
 

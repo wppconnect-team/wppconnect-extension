@@ -5,7 +5,7 @@ import type Log from './types/Log';
 import type { Message } from './types/Message';
 import type { ScheduledExecution } from './types/ScheduledExecution';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
-import { createLogStorage, createLogStore } from './utils/LogStore';
+import { createLogClient } from './utils/LogStore';
 
 const ContentScriptMessageManager = new AsyncChromeMessageManager('contentScript');
 const PageMessageManager = new AsyncChromeMessageManager('webpage');
@@ -57,10 +57,7 @@ function deliverWebhookLog(log: Log) {
   });
 }
 
-const logStorage = createLogStore(createLogStorage({
-  get: (keys, callback) => chrome.storage.local.get(keys, callback),
-  set: (items, callback) => chrome.storage.local.set(items, callback)
-}, () => chrome.runtime.lastError, 'logs'));
+const logClient = createLogClient(chrome.runtime);
 
 function addLog({ id, level, message, attachment = false, contact, executionDetails }: Log) {
   const nextLog: Log = {
@@ -73,7 +70,7 @@ function addLog({ id, level, message, attachment = false, contact, executionDeta
     executionDetails
   };
   deliverWebhookLog(nextLog);
-  return logStorage.append(nextLog).then(() => undefined, (error) => {
+  return logClient.append(nextLog).then(() => undefined, (error) => {
     console.error('Wppconnect.addLog', error);
   });
 }

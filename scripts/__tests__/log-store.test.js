@@ -158,3 +158,57 @@ test('chrome storage adapter rejects failed log writes reported via lastError', 
 
   assert.deepEqual((await storage.getLogs()).map(log => log.id), ['log-ok'])
 })
+
+test('popup and content-script log clients share one background appender without losing entries', async () => {
+  const { createLogAppendHandler, createLogClient, createLogStore } = await import(moduleUrl)
+  const storage = createDelayedStorage([], 3)
+  const handleMessage = createLogAppendHandler(createLogStore(storage))
+  const sendToBackground = message => new Promise(resolve => {
+    assert.equal(handleMessage(message, resolve), true)
+  })
+  const popupClient = createLogClient({ sendMessage: sendToBackground })
+  const contentClient = createLogClient({ sendMessage: sendToBackground })
+
+  await Promise.all([
+    ...Array.from({ length: 10 }, (_, index) => popupClient.append(entry(`popup-${index}`))),
+    ...Array.from({ length: 10 }, (_, index) => contentClient.append(entry(`content-${index}`)))
+  ])
+
+  const stored = storage.snapshot()
+  assert.equal(stored.length, 20)
+  assert.deepEqual(new Set(stored.map(log => log.id)), new Set([
+    ...Array.from({ length: 10 }, (_, index) => `log-popup-${index}`),
+    ...Array.from({ length: 10 }, (_, index) => `log-content-${index}`)
+  ]))
+})
+
+test('log client rejects when background reports a storage failure', async () => {
+  const { createLogClient } = await import(moduleUrl)
+  const client = createLogClient({ sendMessage: async () => ({ ok: false, error: 'QUOTA_BYTES quota exceeded' }) })
+
+  await assert.rejects(client.append(entry('quota')), /QUOTA_BYTES quota exceeded/)
+})
+
+test('log clients send one envelope and the background rejects nested envelopes', async () => {
+  const { APPEND_LOG_MESSAGE_TYPE, createLogAppendHandler, createLogClient } = await import(moduleUrl)
+  const log = entry('shape')
+  const expected = { type: APPEND_LOG_MESSAGE_TYPE, log }
+  const written = []
+  const handler = createLogAppendHandler({
+    async append(value) {
+      written.push(value)
+      return written
+    }
+  })
+  const runtime = {
+    sendMessage(message) {
+      assert.equal(this, runtime)
+      assert.deepEqual(message, expected)
+      return new Promise(resolve => assert.equal(handler(message, resolve), true))
+    }
+  }
+
+  assert.deepEqual(await createLogClient(runtime).append(log), [log])
+  assert.equal(handler({ type: APPEND_LOG_MESSAGE_TYPE, log: expected }, assert.fail), false)
+  assert.deepEqual(written, [log])
+})
