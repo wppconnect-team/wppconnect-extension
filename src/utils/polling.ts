@@ -74,14 +74,25 @@ export function createSingleFlightPoller({
   const run = async (runGeneration: number): Promise<void> => {
     if (!active || runGeneration !== generation || running) return;
     running = true;
+    let failure: unknown;
+    let failed = false;
     try {
       await task();
     } catch (error) {
-      onError?.(error);
+      failure = error;
+      failed = true;
     } finally {
       running = false;
     }
-    if (!active || runGeneration !== generation) return;
+    if (failed && active && runGeneration === generation) {
+      onError?.(failure);
+    }
+    if (!active) return;
+    if (runGeneration !== generation) {
+      rerunRequested = false;
+      void run(generation);
+      return;
+    }
     if (rerunRequested) {
       rerunRequested = false;
       void run(runGeneration);

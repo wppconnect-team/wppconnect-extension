@@ -201,6 +201,46 @@ test('poller ignores an in-flight result that settles after stop and reports tas
   await flush()
   assert.equal(fake.pendingCount(), 0)
 })
+test('poller resumes after stop and start while the previous task is still in flight', async () => {
+  const { createSingleFlightPoller } = await import(pollingUrl)
+  const fake = createFakeTimers()
+  const gates = [deferred(), deferred()]
+  let calls = 0
+  let inFlight = 0
+  let maxInFlight = 0
+
+  const poller = createSingleFlightPoller({
+    task: () => {
+      const gate = gates[calls]
+      calls += 1
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      return Promise.resolve(gate?.promise).finally(() => { inFlight -= 1 })
+    },
+    getDelayMs: () => 500,
+    timers: fake.timers
+  })
+
+  poller.start()
+  assert.equal(calls, 1)
+  poller.stop()
+  poller.start()
+  assert.equal(calls, 1)
+  assert.equal(fake.pendingCount(), 0)
+
+  gates[0].resolve()
+  await flush()
+  assert.equal(calls, 2)
+  assert.equal(inFlight, 1)
+  assert.equal(maxInFlight, 1)
+  assert.equal(fake.pendingCount(), 0)
+
+  gates[1].resolve()
+  await flush()
+  assert.equal(maxInFlight, 1)
+  assert.equal(fake.pendingCount(), 1)
+  assert.deepEqual(fake.delays(), [500])
+})
 
 test('sameQueueStatus ignores fresh objects with identical visible state but detects progress changes', async () => {
   const { sameQueueStatus } = await import(snapshotsUrl)
@@ -221,6 +261,50 @@ test('sameQueueStatus ignores fresh objects with identical visible state but det
   assert.equal(sameQueueStatus(base, { ...copy, processedItems: 1 }), false)
   assert.equal(sameQueueStatus(base, { ...copy, items: copy.items.slice(0, 1) }), false)
   assert.equal(sameQueueStatus(undefined, copy), false)
+})
+
+test('sameQueueStatus detects failed-item retry payload changes even when counters are unchanged', async () => {
+  const { sameQueueStatus } = await import(snapshotsUrl)
+  const base = {
+    isProcessing: false,
+    totalItems: 1,
+    processedItems: 0,
+    remainingItems: 0,
+    elapsedTime: 100,
+    sendingMessage: false,
+    waiting: false,
+    failedItems: 1,
+    items: [{
+      detail: { contact: '5511999999999', message: 'first', attachment: null, buttons: [], delay: 1 },
+      elapsedTime: 12,
+      error: 'Number not on WhatsApp'
+    }]
+  }
+  const copy = {
+    ...base,
+    items: base.items.map(item => ({
+      ...item,
+      detail: { ...item.detail, attachment: item.detail.attachment, buttons: [...item.detail.buttons] }
+    }))
+  }
+
+  assert.equal(sameQueueStatus(base, copy), true)
+  assert.equal(sameQueueStatus(base, {
+    ...base,
+    items: [{ ...base.items[0], detail: { ...base.items[0].detail, contact: '5511888888888' } }]
+  }), false)
+  assert.equal(sameQueueStatus(base, {
+    ...base,
+    items: [{ ...base.items[0], detail: { ...base.items[0].detail, message: 'second' } }]
+  }), false)
+  assert.equal(sameQueueStatus(base, {
+    ...base,
+    items: [{ ...base.items[0], detail: { ...base.items[0].detail, attachment: { name: 'a', url: 'data:1' } } }]
+  }), false)
+  assert.equal(sameQueueStatus(base, {
+    ...base,
+    items: [{ ...base.items[0], detail: { ...base.items[0].detail, buttons: [{ id: 'b' }] } }]
+  }), false)
 })
 
 test('sameArchiveStatus compares archive fields and detects changes', async () => {
