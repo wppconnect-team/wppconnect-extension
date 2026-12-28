@@ -212,3 +212,48 @@ test('log clients send one envelope and the background rejects nested envelopes'
   assert.equal(handler({ type: APPEND_LOG_MESSAGE_TYPE, log: expected }, assert.fail), false)
   assert.deepEqual(written, [log])
 })
+
+test('clear() waits for in-flight appends and removes logs in order', async () => {
+  const { createLogStore } = await import(moduleUrl)
+  const storage = createDelayedStorage([entry('existing')], 10)
+  const store = createLogStore(storage)
+
+  const inFlight = store.append(entry('before-clear'))
+  const cleared = store.clear()
+  const afterClear = store.append(entry('after-clear'))
+
+  assert.deepEqual(await inFlight, [entry('existing'), entry('before-clear')])
+  assert.deepEqual(await cleared, [])
+  assert.deepEqual(await afterClear, [entry('after-clear')])
+  assert.deepEqual(storage.snapshot(), [entry('after-clear')])
+})
+
+test('log client routes clear through one background handler and rejects failures', async () => {
+  const { CLEAR_LOGS_MESSAGE_TYPE, createLogClient, createLogMessageHandler, createLogStore } = await import(moduleUrl)
+  const storage = createDelayedStorage([entry('existing'), entry('older')], 2)
+  const handler = createLogMessageHandler(createLogStore(storage))
+  const runtime = {
+    sendMessage(message) {
+      return new Promise((resolve, reject) => {
+        const handled = handler(message, response => {
+          if (response.ok) resolve(response)
+          else reject(new Error(response.error))
+        })
+        if (!handled) reject(new Error('unhandled log message'))
+      })
+    }
+  }
+
+  const client = createLogClient(runtime)
+  const response = await runtime.sendMessage({ type: CLEAR_LOGS_MESSAGE_TYPE })
+  assert.deepEqual(response, { ok: true, logs: [] })
+  assert.deepEqual(await client.clear(), [])
+  assert.deepEqual(storage.snapshot(), [])
+  assert.deepEqual(await client.append(entry('fresh')), [entry('fresh')])
+
+  assert.equal(handler({ type: CLEAR_LOGS_MESSAGE_TYPE, log: entry('nested') }, assert.fail), false)
+  const failingClient = createLogClient({
+    sendMessage: async () => ({ ok: false, error: 'Failed to save logs.' })
+  })
+  await assert.rejects(failingClient.clear(), /Failed to save logs/)
+})
