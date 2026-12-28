@@ -161,10 +161,16 @@ export class AsyncEventQueue {
             ? queueItems.length + activeItemCount
             : this.aborted ? this.remainingItems : this.queue.length + activeItemCount;
 
+        // Completed items only need the contact for result rows; failed items keep
+        // their full detail so Retry failed can reuse the original request payload.
+        const items = completedItems.map(item => item.error
+            ? { detail: item.detail, elapsedTime: item.elapsedTime, error: item.error }
+            : { detail: { contact: item.detail?.contact }, elapsedTime: item.elapsedTime });
+
         return {
             elapsedTime: this.isProcessing ? Date.now() - this.startTime : this.endTime - this.startTime,
             isProcessing: batchId ? this.hasPendingItems(batchId) : this.isProcessing,
-            items: completedItems,
+            items,
             sendingMessage: this.sendingMessage === false ? this.sendingMessage : Date.now() - this.sendingMessage,
             waiting: this.waiting === false ? this.waiting : Date.now() - this.waiting,
             processedItems: batchId ? processedItems : this.processedItems,
