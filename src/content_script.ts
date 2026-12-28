@@ -1,3 +1,4 @@
+import { createScheduledExecutionStorage, createScheduledExecutionStore } from './utils/ScheduledExecutionStore';
 import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import type ChromeMessageContentTypes from './types/ChromeMessageContentTypes';
 import type Log from './types/Log';
@@ -90,27 +91,13 @@ function addLog({ id, level, message, attachment = false, contact, executionDeta
   });
 }
 
-function getScheduledExecutions(): Promise<ScheduledExecution[]> {
-  return new Promise(resolve => {
-    chrome.storage.local.get<{ scheduledExecutions: ScheduledExecution[] }>({ [SCHEDULED_EXECUTIONS_KEY]: [] }, data => {
-      resolve(data[SCHEDULED_EXECUTIONS_KEY] || []);
-    });
-  });
-}
+const scheduledExecutionStore = createScheduledExecutionStore(createScheduledExecutionStorage({
+  get: (keys, callback) => chrome.storage.local.get(keys, callback),
+  set: (items, callback) => chrome.storage.local.set(items, callback)
+}, () => chrome.runtime.lastError, SCHEDULED_EXECUTIONS_KEY));
 
-function setScheduledExecutions(executions: ScheduledExecution[]): Promise<void> {
-  return new Promise(resolve => {
-    chrome.storage.local.set({ [SCHEDULED_EXECUTIONS_KEY]: executions }, resolve);
-  });
-}
-
-async function updateScheduledExecution(id: string, patch: Partial<ScheduledExecution>) {
-  const executions = await getScheduledExecutions();
-  const updated = executions.map(execution => execution.id === id
-    ? { ...execution, ...patch, updatedAt: Date.now() }
-    : execution);
-  await setScheduledExecutions(updated);
-  return updated;
+function updateScheduledExecution(id: string, patch: Partial<ScheduledExecution>) {
+  return scheduledExecutionStore.update(id, patch);
 }
 
 function sendWebpageMessage<K extends MessageType>(
@@ -153,12 +140,14 @@ function getBulkQueueTimeoutMs(messages: Message[]) {
 }
 
 async function executeScheduledExecution(execution: ScheduledExecution) {
-  const latest = await getScheduledExecutions();
-  const current = latest.find(item => item.id === execution.id);
-  if (!current || current.status !== 'scheduled') return;
-
-  const runningExecution = { ...execution, status: 'running' as const, error: undefined, updatedAt: Date.now() };
-  await updateScheduledExecution(execution.id, { status: 'running', error: undefined });
+  let runningExecution: ScheduledExecution | undefined;
+  try {
+    runningExecution = await scheduledExecutionStore.claim(execution.id);
+  } catch (error) {
+    console.error('Wppconnect: failed to claim scheduled execution', error);
+    return;
+  }
+  if (!runningExecution) return;
   addLog({
     level: 2,
     message: `Agendamento iniciado: ${execution.label}`,
@@ -241,7 +230,7 @@ function clearScheduledTimers() {
 
 async function refreshScheduledTimers() {
   clearScheduledTimers();
-  const executions = await getScheduledExecutions();
+  const executions = await scheduledExecutionStore.list();
   executions
     .filter(execution => execution.status === 'scheduled')
     .forEach(execution => {
@@ -263,9 +252,8 @@ ContentScriptMessageManager.addHandler(ChromeMessageTypes.ADD_LOG, (log) => {
 });
 
 ContentScriptMessageManager.addHandler(ChromeMessageTypes.SCHEDULE_EXECUTION, async (execution) => {
-  const executions = await getScheduledExecutions();
   const nextExecution = { ...execution, status: 'scheduled' as const, updatedAt: Date.now() };
-  await setScheduledExecutions([...executions.filter(item => item.id !== execution.id), nextExecution]);
+  await scheduledExecutionStore.schedule(nextExecution);
   await refreshScheduledTimers();
   addLog({
     level: 2,
@@ -277,7 +265,7 @@ ContentScriptMessageManager.addHandler(ChromeMessageTypes.SCHEDULE_EXECUTION, as
   return nextExecution;
 });
 
-ContentScriptMessageManager.addHandler(ChromeMessageTypes.LIST_SCHEDULED_EXECUTIONS, () => getScheduledExecutions());
+ContentScriptMessageManager.addHandler(ChromeMessageTypes.LIST_SCHEDULED_EXECUTIONS, () => scheduledExecutionStore.list());
 
 ContentScriptMessageManager.addHandler(ChromeMessageTypes.CANCEL_SCHEDULED_EXECUTION, async ({ id }) => {
   if (scheduledTimers[id]) {
