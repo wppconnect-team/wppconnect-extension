@@ -87,3 +87,17 @@ export function summarizeContactInput(input: string, prefix = 0): ContactSummary
     invalid: parsed.invalidCount
   };
 }
+
+export function createContactSummaryMemo() {
+  let lastInput: string | undefined;
+  let lastPrefix: number | undefined;
+  let lastSummary: ContactSummary | undefined;
+
+  return (input: string, prefix = 0): ContactSummary => {
+    if (lastSummary && input === lastInput && prefix === lastPrefix) return lastSummary;
+    lastInput = input;
+    lastPrefix = prefix;
+    lastSummary = summarizeContactInput(input, prefix);
+    return lastSummary;
+  };
+}
