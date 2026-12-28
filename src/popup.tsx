@@ -20,6 +20,13 @@ import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
 import MessageForm from './components/organisms/MessageForm';
 import { parseContactInput, summarizeContactInput } from './utils/contacts';
+import {
+  LOGS_POLL_DELAY_MS,
+  SCHEDULED_POLL_DELAY_MS,
+  createSingleFlightPoller,
+  getStatusPollDelayMs
+} from './utils/polling';
+import { sameArchiveStatus, sameLogs, sameQueueStatus, sameScheduledExecutions } from './utils/statusSnapshots';
 import { collectFailedMessages } from './utils/queueRetry';
 import { createLogClient } from './utils/LogStore';
 
@@ -607,10 +614,22 @@ class Popup extends Component<{}, PopupState> {
   bulkPrefixPreviewLabel = chrome.i18n.getMessage('bulkPrefixPreviewLabel') || 'Prefix';
   selectedAttachmentLabel = chrome.i18n.getMessage('selectedAttachmentLabel') || 'Selected file';
 
-  queueStatusListener = 0;
-  archiveStatusListener = 0;
-  logListener = 0;
-  scheduledStatusListener = 0;
+  queuePoller = createSingleFlightPoller({
+    task: () => this.refreshQueueStatus(),
+    getDelayMs: () => getStatusPollDelayMs(Boolean(this.state.status?.isProcessing))
+  });
+  archivePoller = createSingleFlightPoller({
+    task: () => this.refreshArchiveStatus(),
+    getDelayMs: () => getStatusPollDelayMs(Boolean(this.state.archiveStatus?.isProcessing))
+  });
+  logsPoller = createSingleFlightPoller({
+    task: () => this.refreshLogs(),
+    getDelayMs: () => LOGS_POLL_DELAY_MS
+  });
+  scheduledPoller = createSingleFlightPoller({
+    task: () => this.refreshScheduledExecutions(),
+    getDelayMs: () => SCHEDULED_POLL_DELAY_MS
+  });
   commandPaletteOpener: HTMLElement | null = null;
 
   actions: Array<{ value: PopupAction, label: string, icon: UiIcon, labAction?: WaJsLabAction, needsChat?: boolean, needsContact?: boolean, needsText?: boolean, optionalText?: boolean, needsAttachment?: boolean, mediaType?: WaJsLabMediaType }> = [
@@ -658,25 +677,21 @@ class Popup extends Component<{}, PopupState> {
     body.classList.add('text-slate-100');
     body.style.minWidth = '34rem';
 
-    this.updateStatus();
-    this.updateArchiveStatus();
-    this.updateLogs();
-    this.updateScheduledExecutions();
     this.updateBulkDraft();
     this.updateMessageTemplates();
     this.updateWebhookConfig();
     chrome.storage.onChanged.addListener(this.handleStorageChange);
-    this.queueStatusListener = window.setInterval(this.updateStatus, 500);
-    this.archiveStatusListener = window.setInterval(this.updateArchiveStatus, 500);
-    this.logListener = window.setInterval(this.updateLogs, 2500);
-    this.scheduledStatusListener = window.setInterval(this.updateScheduledExecutions, 1500);
+    this.queuePoller.start();
+    this.archivePoller.start();
+    this.logsPoller.start();
+    this.scheduledPoller.start();
   }
 
   componentWillUnmount() {
-    clearInterval(this.queueStatusListener);
-    clearInterval(this.archiveStatusListener);
-    clearInterval(this.logListener);
-    clearInterval(this.scheduledStatusListener);
+    this.queuePoller.stop();
+    this.archivePoller.stop();
+    this.logsPoller.stop();
+    this.scheduledPoller.stop();
     chrome.storage.onChanged.removeListener(this.handleStorageChange);
     window.removeEventListener('keydown', this.handleGlobalKeyDown);
   }
@@ -707,28 +722,42 @@ class Popup extends Component<{}, PopupState> {
     }
   }
 
-  updateStatus = () => {
-    PopupMessageManager.sendMessage(ChromeMessageTypes.QUEUE_STATUS, undefined).then((status) => {
-      this.setState(prevState => ({
-        status,
-        queuePaused: status.isProcessing ? prevState.queuePaused : false,
-        connectionError: prevState.connectionReady === false ? prevState.connectionError : undefined
-      }));
-    }).catch((error) => {
+  refreshQueueStatus = async () => {
+    try {
+      const status = await PopupMessageManager.sendMessage(ChromeMessageTypes.QUEUE_STATUS, undefined);
+      this.setState(prevState => {
+        const queuePaused = status.isProcessing ? prevState.queuePaused : false;
+        const connectionError = prevState.connectionReady === false ? prevState.connectionError : undefined;
+        if (sameQueueStatus(prevState.status, status)
+          && prevState.queuePaused === queuePaused
+          && prevState.connectionError === connectionError) {
+          return null;
+        }
+        return { status, queuePaused, connectionError };
+      });
+    } catch (error) {
       this.setState({
         connectionReady: false,
         connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel
       });
-    });
+    }
   }
 
-  updateArchiveStatus = () => {
-    PopupMessageManager.sendMessage(ChromeMessageTypes.ARCHIVE_STATUS, undefined).then((archiveStatus) => {
-      this.setState(prevState => ({
-        archiveStatus,
-        connectionError: prevState.connectionReady === false ? prevState.connectionError : undefined
-      }));
-    }).catch((error) => {
+  updateStatus = () => {
+    this.queuePoller.trigger();
+  }
+
+  refreshArchiveStatus = async () => {
+    try {
+      const archiveStatus = await PopupMessageManager.sendMessage(ChromeMessageTypes.ARCHIVE_STATUS, undefined);
+      this.setState(prevState => {
+        const connectionError = prevState.connectionReady === false ? prevState.connectionError : undefined;
+        if (sameArchiveStatus(prevState.archiveStatus, archiveStatus) && prevState.connectionError === connectionError) {
+          return null;
+        }
+        return { archiveStatus, connectionError };
+      });
+    } catch (error) {
       if (this.state.activeOperation === 'archive') {
         this.setState({
           archiveStatus: createLocalArchiveStatus('error', error instanceof Error ? error.message : this.archiveOpenWhatsAppLabel)
@@ -739,7 +768,11 @@ class Popup extends Component<{}, PopupState> {
           connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel
         });
       }
-    });
+    }
+  }
+
+  updateArchiveStatus = () => {
+    this.archivePoller.trigger();
   }
 
   getConnectionDiagnosticsMessage = (data?: Record<string, unknown>) => {
@@ -786,16 +819,46 @@ class Popup extends Component<{}, PopupState> {
     });
   }
 
+  refreshLogs = () => new Promise<void>(resolve => {
+    chrome.storage.local.get<{ logs: Log[] }>({ logs: [] }, data => {
+      try {
+        const logs = data.logs || [];
+        this.setState(prevState => (sameLogs(prevState.logs, logs) ? null : { logs }));
+      } finally {
+        resolve();
+      }
+    });
+  })
+
   updateLogs = () => {
-    chrome.storage.local.get<{ logs: Log[] }>({ logs: [] }, data => this.setState({ logs: data.logs || [] }));
+    this.logsPoller.trigger();
+  }
+
+  refreshScheduledExecutions = async () => {
+    try {
+      const scheduledExecutions = await PopupMessageManager.sendMessage(ChromeMessageTypes.LIST_SCHEDULED_EXECUTIONS, undefined);
+      this.setState(prevState => {
+        if (sameScheduledExecutions(prevState.scheduledExecutions, scheduledExecutions) && prevState.connectionError === undefined) {
+          return null;
+        }
+        return { scheduledExecutions, connectionError: undefined };
+      });
+    } catch {
+      await new Promise<void>(resolve => {
+        chrome.storage.local.get<{ scheduledExecutions: ScheduledExecution[] }>({ scheduledExecutions: [] }, data => {
+          try {
+            const scheduledExecutions = data.scheduledExecutions || [];
+            this.setState(prevState => (sameScheduledExecutions(prevState.scheduledExecutions, scheduledExecutions) ? null : { scheduledExecutions }));
+          } finally {
+            resolve();
+          }
+        });
+      });
+    }
   }
 
   updateScheduledExecutions = () => {
-    PopupMessageManager.sendMessage(ChromeMessageTypes.LIST_SCHEDULED_EXECUTIONS, undefined)
-      .then((scheduledExecutions) => this.setState({ scheduledExecutions, connectionError: undefined }))
-      .catch(() => {
-        chrome.storage.local.get<{ scheduledExecutions: ScheduledExecution[] }>({ scheduledExecutions: [] }, data => this.setState({ scheduledExecutions: data.scheduledExecutions || [] }));
-      });
+    this.scheduledPoller.trigger();
   }
 
   updateBulkDraft = () => {
@@ -899,6 +962,8 @@ class Popup extends Component<{}, PopupState> {
     if (['message', 'attachment', 'buttons', 'delay', 'prefix'].some(key => key in changes)) {
       this.updateBulkDraft();
     }
+    if ('logs' in changes) this.updateLogs();
+    if ('scheduledExecutions' in changes) this.updateScheduledExecutions();
     if ('messageTemplates' in changes) this.updateMessageTemplates();
     if (['webhookEnabled', 'webhookUrl', 'webhookSecret'].some(key => key in changes)) this.updateWebhookConfig();
   }
@@ -1196,6 +1261,7 @@ class Popup extends Component<{}, PopupState> {
 
     failedMessages.forEach(message => {
       PopupMessageManager.sendMessage(ChromeMessageTypes.SEND_MESSAGE, message)
+        .then(() => this.updateStatus())
         .catch((error) => this.setState({ connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel }));
     });
     this.setState(this.finishOperationState({ confirmed: false, activeOperation: 'send', queuePaused: false }));
@@ -1213,6 +1279,7 @@ class Popup extends Component<{}, PopupState> {
 
       contacts.forEach(contact => {
         PopupMessageManager.sendMessage(ChromeMessageTypes.SEND_MESSAGE, { contact, message: data.message, attachment: data.attachment, buttons: data.buttons, delay: data.delay })
+          .then(() => this.updateStatus())
           .catch((error) => this.setState({ connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel }));
       });
       this.setState(this.finishOperationState({ confirmed: false, activeOperation: 'send', queuePaused: false }));
