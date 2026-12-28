@@ -4,6 +4,7 @@ import type Log from './types/Log';
 import type { Message } from './types/Message';
 import type { ScheduledExecution } from './types/ScheduledExecution';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
+import { createLogStorage, createLogStore } from './utils/LogStore';
 
 const ContentScriptMessageManager = new AsyncChromeMessageManager('contentScript');
 const SCHEDULED_EXECUTIONS_KEY = 'scheduledExecutions';
@@ -68,21 +69,24 @@ function deliverWebhookLog(log: Log) {
   });
 }
 
+const logStorage = createLogStore(createLogStorage({
+  get: (keys, callback) => chrome.storage.local.get(keys, callback),
+  set: (items, callback) => chrome.storage.local.set(items, callback)
+}, () => chrome.runtime.lastError, 'logs'));
+
 function addLog({ id, level, message, attachment = false, contact, executionDetails }: Log) {
-  return chrome.storage.local.get<{ logs: Log[] }>({ logs: [] }, async data => {
-    const currentLogs = data.logs;
-    const nextLog = {
-      id: id || `log-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      level,
-      message,
-      attachment,
-      contact,
-      date: new Date().toLocaleString(),
-      executionDetails
-    };
-    currentLogs.push(nextLog);
-    deliverWebhookLog(nextLog);
-    return chrome.storage.local.set({ logs: currentLogs });
+  const nextLog: Log = {
+    id: id || `log-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    level,
+    message,
+    attachment,
+    contact,
+    date: new Date().toLocaleString(),
+    executionDetails
+  };
+  deliverWebhookLog(nextLog);
+  return logStorage.append(nextLog).then(() => undefined, (error) => {
+    console.error('Wppconnect.addLog', error);
   });
 }
 
