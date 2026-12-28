@@ -166,8 +166,8 @@ test('popup and content-script log clients share one background appender without
   const sendToBackground = message => new Promise(resolve => {
     assert.equal(handleMessage(message, resolve), true)
   })
-  const popupClient = createLogClient(sendToBackground)
-  const contentClient = createLogClient(sendToBackground)
+  const popupClient = createLogClient({ sendMessage: sendToBackground })
+  const contentClient = createLogClient({ sendMessage: sendToBackground })
 
   await Promise.all([
     ...Array.from({ length: 10 }, (_, index) => popupClient.append(entry(`popup-${index}`))),
@@ -184,7 +184,31 @@ test('popup and content-script log clients share one background appender without
 
 test('log client rejects when background reports a storage failure', async () => {
   const { createLogClient } = await import(moduleUrl)
-  const client = createLogClient(async () => ({ ok: false, error: 'QUOTA_BYTES quota exceeded' }))
+  const client = createLogClient({ sendMessage: async () => ({ ok: false, error: 'QUOTA_BYTES quota exceeded' }) })
 
   await assert.rejects(client.append(entry('quota')), /QUOTA_BYTES quota exceeded/)
+})
+
+test('log clients send one envelope and the background rejects nested envelopes', async () => {
+  const { APPEND_LOG_MESSAGE_TYPE, createLogAppendHandler, createLogClient } = await import(moduleUrl)
+  const log = entry('shape')
+  const expected = { type: APPEND_LOG_MESSAGE_TYPE, log }
+  const written = []
+  const handler = createLogAppendHandler({
+    async append(value) {
+      written.push(value)
+      return written
+    }
+  })
+  const runtime = {
+    sendMessage(message) {
+      assert.equal(this, runtime)
+      assert.deepEqual(message, expected)
+      return new Promise(resolve => assert.equal(handler(message, resolve), true))
+    }
+  }
+
+  assert.deepEqual(await createLogClient(runtime).append(log), [log])
+  assert.equal(handler({ type: APPEND_LOG_MESSAGE_TYPE, log: expected }, assert.fail), false)
+  assert.deepEqual(written, [log])
 })

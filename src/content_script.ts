@@ -5,7 +5,7 @@ import type Log from './types/Log';
 import type { Message } from './types/Message';
 import type { ScheduledExecution } from './types/ScheduledExecution';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
-import { APPEND_LOG_MESSAGE_TYPE, createLogClient } from './utils/LogStore';
+import { createLogClient } from './utils/LogStore';
 
 const ContentScriptMessageManager = new AsyncChromeMessageManager('contentScript');
 const PageMessageManager = new AsyncChromeMessageManager('webpage');
@@ -57,7 +57,7 @@ function deliverWebhookLog(log: Log) {
   });
 }
 
-const logClient = createLogClient(log => chrome.runtime.sendMessage({ type: APPEND_LOG_MESSAGE_TYPE, log }));
+const logClient = createLogClient(chrome.runtime);
 
 function addLog({ id, level, message, attachment = false, contact, executionDetails }: Log) {
   const nextLog: Log = {

@@ -21,10 +21,10 @@ import MessageButtonsForm from './components/organisms/MessageButtonsForm';
 import MessageForm from './components/organisms/MessageForm';
 import { parseContactInput, summarizeContactInput } from './utils/contacts';
 import { collectFailedMessages } from './utils/queueRetry';
-import { APPEND_LOG_MESSAGE_TYPE, createLogClient } from './utils/LogStore';
+import { createLogClient } from './utils/LogStore';
 
 const PopupMessageManager = new AsyncChromeMessageManager('popup');
-const PopupLogClient = createLogClient(log => chrome.runtime.sendMessage({ type: APPEND_LOG_MESSAGE_TYPE, log }));
+const PopupLogClient = createLogClient(chrome.runtime);
 
 const createLocalArchiveStatus = (phase: ArchiveStatus['phase'], error?: string): ArchiveStatus => ({
   isProcessing: phase === 'starting' || phase === 'listing' || phase === 'archiving',

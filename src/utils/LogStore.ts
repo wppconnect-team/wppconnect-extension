@@ -112,7 +112,9 @@ type LogAppender = {
 function isAppendLogMessage(message: unknown): message is AppendLogMessage {
     if (!message || typeof message !== 'object') return false;
     const candidate = message as { type?: unknown; log?: unknown };
-    return candidate.type === APPEND_LOG_MESSAGE_TYPE && Boolean(candidate.log) && typeof candidate.log === 'object';
+    if (candidate.type !== APPEND_LOG_MESSAGE_TYPE || !candidate.log || typeof candidate.log !== 'object') return false;
+    const log = candidate.log as Partial<Log>;
+    return typeof log.level === 'number' && typeof log.message === 'string';
 }
 
 export function createLogAppendHandler(store: LogAppender) {
@@ -126,10 +128,10 @@ export function createLogAppendHandler(store: LogAppender) {
     };
 }
 
-export function createLogClient(sendMessage: (message: AppendLogMessage) => Promise<unknown>) {
+export function createLogClient(runtime: { sendMessage: (message: AppendLogMessage) => Promise<unknown> }) {
     return {
         async append(log: Log): Promise<Log[]> {
-            const response = await sendMessage({ type: APPEND_LOG_MESSAGE_TYPE, log });
+            const response = await runtime.sendMessage({ type: APPEND_LOG_MESSAGE_TYPE, log });
             if (!response || typeof response !== 'object' || (response as { ok?: unknown }).ok !== true) {
                 const error = response && typeof response === 'object' && typeof (response as { error?: unknown }).error === 'string'
                     ? (response as { error: string }).error
