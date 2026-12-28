@@ -129,3 +129,41 @@ test('sendMessage honours a per-request timeout', async () => {
   await assert.rejects(client.sendMessage('ECHO', { id: 'unanswered' }, 10), /message timeout: ECHO/)
   assert.ok(Date.now() - startedAt < 400, 'expected the custom 10 ms timeout instead of the 60 s default')
 })
+
+test('two independent senders sharing the runtime response channel keep their own responses', async () => {
+  const { runtimeListeners } = installGlobals()
+  globalThis.chrome.tabs.query = (query, callback) => callback([{ id: 1 }])
+  globalThis.chrome.tabs.sendMessage = (tabId, message) => {
+    setTimeout(() => {
+      const response = {
+        source: 'Wppconnect',
+        type: `${message.type}_RESPONSE`,
+        payload: `reply:${message.payload.id}`,
+        requestId: message.requestId
+      }
+      for (const listener of [...runtimeListeners]) listener(response)
+    }, message.payload.delay)
+    return Promise.resolve()
+  }
+
+  const [{ default: SenderA }, { default: SenderB }] = await Promise.all([
+    import(`${moduleUrl}?sender=a`),
+    import(`${moduleUrl}?sender=b`)
+  ])
+  const senderA = new SenderA('popup')
+  const senderB = new SenderB('popup')
+
+  const realNow = Date.now
+  Date.now = () => 1700000000000
+  try {
+    const [first, second] = await Promise.all([
+      senderA.sendMessage('ECHO', { id: 'A', delay: 25 }),
+      senderB.sendMessage('ECHO', { id: 'B', delay: 1 })
+    ])
+
+    assert.equal(first, 'reply:A')
+    assert.equal(second, 'reply:B')
+  } finally {
+    Date.now = realNow
+  }
+})
