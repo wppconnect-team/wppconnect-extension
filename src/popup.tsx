@@ -20,6 +20,8 @@ import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
 import MessageForm from './components/organisms/MessageForm';
 import { parseContactInput, summarizeContactInput } from './utils/contacts';
+import { collectFailedMessages } from './utils/queueRetry';
+import { createLogClient } from './utils/LogStore';
 import {
   LOGS_POLL_DELAY_MS,
   SCHEDULED_POLL_DELAY_MS,
@@ -27,8 +29,6 @@ import {
   getStatusPollDelayMs
 } from './utils/polling';
 import { sameArchiveStatus, sameLogs, sameQueueStatus, sameScheduledExecutions } from './utils/statusSnapshots';
-import { collectFailedMessages } from './utils/queueRetry';
-import { createLogClient } from './utils/LogStore';
 
 const PopupMessageManager = new AsyncChromeMessageManager('popup');
 const PopupLogClient = createLogClient(chrome.runtime);
