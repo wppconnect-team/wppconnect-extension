@@ -1,4 +1,4 @@
-import { createScheduledExecutionStore } from './utils/ScheduledExecutionStore';
+import { createScheduledExecutionStorage, createScheduledExecutionStore } from './utils/ScheduledExecutionStore';
 import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import type ChromeMessageContentTypes from './types/ChromeMessageContentTypes';
 import type Log from './types/Log';
@@ -87,23 +87,10 @@ function addLog({ id, level, message, attachment = false, contact, executionDeta
   });
 }
 
-function getScheduledExecutions(): Promise<ScheduledExecution[]> {
-  return new Promise(resolve => {
-    chrome.storage.local.get<{ scheduledExecutions: ScheduledExecution[] }>({ [SCHEDULED_EXECUTIONS_KEY]: [] }, data => {
-      resolve(data[SCHEDULED_EXECUTIONS_KEY] || []);
-    });
-  });
-}
-
-function setScheduledExecutions(executions: ScheduledExecution[]): Promise<void> {
-  return new Promise(resolve => {
-    chrome.storage.local.set({ [SCHEDULED_EXECUTIONS_KEY]: executions }, resolve);
-  });
-}
-const scheduledExecutionStore = createScheduledExecutionStore({
-  getExecutions: getScheduledExecutions,
-  setExecutions: setScheduledExecutions
-});
+const scheduledExecutionStore = createScheduledExecutionStore(createScheduledExecutionStorage({
+  get: (keys, callback) => chrome.storage.local.get(keys, callback),
+  set: (items, callback) => chrome.storage.local.set(items, callback)
+}, () => chrome.runtime.lastError, SCHEDULED_EXECUTIONS_KEY));
 
 function updateScheduledExecution(id: string, patch: Partial<ScheduledExecution>) {
   return scheduledExecutionStore.update(id, patch);
@@ -149,7 +136,13 @@ function getBulkQueueTimeoutMs(messages: Message[]) {
 }
 
 async function executeScheduledExecution(execution: ScheduledExecution) {
-  const runningExecution = await scheduledExecutionStore.claim(execution.id);
+  let runningExecution: ScheduledExecution | undefined;
+  try {
+    runningExecution = await scheduledExecutionStore.claim(execution.id);
+  } catch (error) {
+    console.error('Wppconnect: failed to claim scheduled execution', error);
+    return;
+  }
   if (!runningExecution) return;
   addLog({
     level: 2,

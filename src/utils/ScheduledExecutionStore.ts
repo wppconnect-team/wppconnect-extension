@@ -7,6 +7,13 @@ export type ScheduledExecutionStorage = {
 
 export type RunExclusive = <T>(name: string, callback: () => Promise<T>) => Promise<T>;
 
+export type ChromeStorageAreaLike = {
+    get: (keys: Record<string, unknown>, callback: (items: Record<string, unknown>) => void) => void;
+    set: (items: Record<string, unknown>, callback: () => void) => void | Promise<void>;
+};
+
+export type ChromeRuntimeErrorLike = { message?: string } | undefined;
+
 const EXECUTION_LOCK_NAME = 'wppconnect-extension:scheduled-executions';
 
 const defaultRunExclusive: RunExclusive = (name, callback) => {
@@ -15,6 +22,53 @@ const defaultRunExclusive: RunExclusive = (name, callback) => {
     return locks.request(name, () => callback());
 };
 
+export function createScheduledExecutionStorage(
+    area: ChromeStorageAreaLike,
+    getLastError: () => ChromeRuntimeErrorLike,
+    key: string
+): ScheduledExecutionStorage {
+    const lastErrorToError = (fallback: string) => {
+        const lastError = getLastError();
+        return lastError ? new Error(lastError.message || fallback) : undefined;
+    };
+
+    return {
+        getExecutions: () => new Promise<ScheduledExecution[]>((resolve, reject) => {
+            try {
+                area.get({ [key]: [] }, data => {
+                    const storageError = lastErrorToError('Failed to read scheduled executions.');
+                    if (storageError) {
+                        reject(storageError);
+                        return;
+                    }
+                    const executions = data?.[key];
+                    resolve(Array.isArray(executions) ? executions as ScheduledExecution[] : []);
+                });
+            } catch (error) {
+                reject(error instanceof Error ? error : new Error(String(error)));
+            }
+        }),
+        setExecutions: executions => new Promise<void>((resolve, reject) => {
+            let settled = false;
+            const finish = (error?: Error) => {
+                if (settled) return;
+                settled = true;
+                if (error) reject(error);
+                else resolve();
+            };
+            try {
+                const result = area.set({ [key]: executions }, () => {
+                    finish(lastErrorToError('Failed to save scheduled executions.'));
+                });
+                if (result && typeof result.then === 'function') {
+                    void result.catch(error => finish(error instanceof Error ? error : new Error(String(error))));
+                }
+            } catch (error) {
+                finish(error instanceof Error ? error : new Error(String(error)));
+            }
+        })
+    };
+}
 export function createScheduledExecutionStore(
     { getExecutions, setExecutions }: ScheduledExecutionStorage,
     runExclusive: RunExclusive = defaultRunExclusive

@@ -107,3 +107,43 @@ test('schedule replaces an existing execution with the same id', async () => {
   assert.equal(storage.snapshot().length, 1)
   assert.equal(storage.snapshot()[0].label, 'Updated')
 })
+
+test('chrome storage adapter rejects when the claim write reports lastError', async () => {
+  const { createScheduledExecutionStorage, createScheduledExecutionStore } = await import(moduleUrl)
+  let runtimeError
+  let setCalls = 0
+  const area = {
+    get (_keys, callback) {
+      callback({ scheduledExecutions: [createExecution()] })
+    },
+    set (_items, callback) {
+      setCalls += 1
+      runtimeError = { message: 'QUOTA_BYTES quota exceeded' }
+      callback()
+      runtimeError = undefined
+    }
+  }
+  const storage = createScheduledExecutionStorage(area, () => runtimeError, 'scheduledExecutions')
+  const store = createScheduledExecutionStore(storage, createRunExclusive())
+
+  await assert.rejects(store.claim('exec-1'), /QUOTA_BYTES quota exceeded/)
+  assert.equal(setCalls, 1)
+})
+
+test('a failed claim write rejects before any execution work is dispatched', async () => {
+  const { createScheduledExecutionStore } = await import(moduleUrl)
+  const storage = createDelayedStorage([createExecution()])
+  storage.setExecutions = async () => {
+    throw new Error('storage write failed')
+  }
+  const store = createScheduledExecutionStore(storage, createRunExclusive())
+  let dispatched = false
+
+  await assert.rejects(store.claim('exec-1').then(claimed => {
+    dispatched = Boolean(claimed)
+    return claimed
+  }), /storage write failed/)
+
+  assert.equal(dispatched, false)
+  assert.equal(storage.snapshot()[0].status, 'scheduled')
+})
