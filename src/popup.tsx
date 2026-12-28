@@ -14,6 +14,7 @@ import AsyncChromeMessageManager from './utils/AsyncChromeMessageManager';
 import compareVersions from './utils/compareVersions';
 import { ChromeMessageTypes } from './types/ChromeMessageTypes';
 import { getActiveLanguage, initI18n } from './utils/i18n';
+import { MODULE_GROUPS, filterMenuItems, getActionGroupKey, getActionHomeModule, getFocusTrapIndex, groupMenuItems, moveMenuIndex, parseRecentModules, pushRecentModule } from './utils/popupMenus';
 import ArchiveForm from './components/organisms/ArchiveForm';
 import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
@@ -50,6 +51,25 @@ type PopupTab =
   | 'statistics'
   | 'history'
   | 'settings';
+
+const RECENT_MODULES_STORAGE_KEY = 'wppconnect.popup.recentModules';
+const NAV_MODULE_TABS = MODULE_GROUPS.flatMap(group => group.modules) as PopupTab[];
+
+const loadRecentModules = (): PopupTab[] => {
+  try {
+    return parseRecentModules(window.localStorage.getItem(RECENT_MODULES_STORAGE_KEY), NAV_MODULE_TABS, 4) as PopupTab[];
+  } catch {
+    return [];
+  }
+};
+
+const persistRecentModules = (tabs: PopupTab[]) => {
+  try {
+    window.localStorage.setItem(RECENT_MODULES_STORAGE_KEY, JSON.stringify(tabs));
+  } catch {
+    // Storage can be unavailable; recents are a convenience only.
+  }
+};
 type PopupAction =
   | 'sendMessage'
   | 'archiveChats'
@@ -124,6 +144,16 @@ type ExtensionUpdateInfo = {
   checkedAt: number
 };
 
+type CommandItem = {
+  id: string;
+  title: string;
+  subtitle: string;
+  group: string;
+  icon: UiIcon;
+  tab: PopupTab;
+  action?: PopupAction;
+};
+
 type PopupState = {
   contacts: string,
   duplicatedContacts: number,
@@ -138,6 +168,12 @@ type PopupState = {
   activeTab: PopupTab,
   selectedAction: PopupAction | '',
   actionMenuOpen: boolean,
+  actionMenuQuery: string,
+  actionMenuIndex: number,
+  commandOpen: boolean,
+  commandQuery: string,
+  commandIndex: number,
+  recentModules: PopupTab[],
   labChatId: string,
   labContactId: string,
   labText: string,
@@ -186,7 +222,11 @@ type UiIcon =
   | 'audio'
   | 'video'
   | 'file'
-  | 'trash';
+  | 'trash'
+  | 'home'
+  | 'chevron'
+  | 'arrowLeft'
+  | 'x';
 
 const EXTENSION_REPO = 'wppconnect-team/wppconnect-extension';
 const EXTENSION_RELEASES_URL = `https://github.com/${EXTENSION_REPO}/releases`;
@@ -220,7 +260,11 @@ const Icon = ({ name, className = 'h-5 w-5' }: { name: UiIcon, className?: strin
     audio: <><path d="M9 18V5l12-2v13" /><path d="M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" /><path d="M18 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" /></>,
     video: <><path d="M4 6h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" /><path d="m17 10 5-3v10l-5-3" /></>,
     file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6" /><path d="M8 13h8" /><path d="M8 17h5" /></>,
-    trash: <><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="m19 6-1 14H6L5 6" /><path d="M10 11v5" /><path d="M14 11v5" /></>
+    trash: <><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="m19 6-1 14H6L5 6" /><path d="M10 11v5" /><path d="M14 11v5" /></>,
+    home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9" /></>,
+    chevron: <path d="m6 9 6 6 6-6" />,
+    arrowLeft: <><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></>,
+    x: <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>
   };
 
   return <svg className={className} viewBox="0 0 24 24" aria-hidden="true" {...common}>{paths[name]}</svg>;
@@ -243,6 +287,12 @@ class Popup extends Component<{}, PopupState> {
       activeTab: 'modules',
       selectedAction: '',
       actionMenuOpen: false,
+      actionMenuQuery: '',
+      actionMenuIndex: 0,
+      commandOpen: false,
+      commandQuery: '',
+      commandIndex: 0,
+      recentModules: loadRecentModules(),
       labChatId: '',
       labContactId: '',
       labText: 'Teste WA-JS Lab',
@@ -335,6 +385,24 @@ class Popup extends Component<{}, PopupState> {
   executionsTabLabel = chrome.i18n.getMessage('executionsTabLabel') || 'Executions';
   historyTabLabel = chrome.i18n.getMessage('historyTabLabel') || 'History';
   modulesHomeLabel = chrome.i18n.getMessage('modulesHomeLabel') || 'Modules';
+  navigationLabel = chrome.i18n.getMessage('navigationLabel') || 'Main navigation';
+  goHomeLabel = chrome.i18n.getMessage('goHomeLabel') || 'Modules home';
+  searchModulesLabel = chrome.i18n.getMessage('searchModulesLabel') || 'Search modules and actions';
+  searchPlaceholderLabel = chrome.i18n.getMessage('searchPlaceholderLabel') || 'Search modules and actions...';
+  searchActionsPlaceholderLabel = chrome.i18n.getMessage('searchActionsPlaceholderLabel') || 'Search actions...';
+  searchEmptyLabel = chrome.i18n.getMessage('searchEmptyLabel') || 'No matching modules or actions.';
+  searchHintLabel = chrome.i18n.getMessage('searchHintLabel') || 'Enter to open · Esc to close';
+  searchShortcutLabel = chrome.i18n.getMessage('searchShortcutLabel') || 'Search';
+  moduleGroupMessagingLabel = chrome.i18n.getMessage('moduleGroupMessagingLabel') || 'Messaging';
+  moduleGroupToolsLabel = chrome.i18n.getMessage('moduleGroupToolsLabel') || 'Tools';
+  moduleGroupInsightsLabel = chrome.i18n.getMessage('moduleGroupInsightsLabel') || 'Insights';
+  recentModulesLabel = chrome.i18n.getMessage('recentModulesLabel') || 'Recent';
+  actionGroupMessagingLabel = chrome.i18n.getMessage('actionGroupMessagingLabel') || 'Messaging';
+  actionGroupMediaLabel = chrome.i18n.getMessage('actionGroupMediaLabel') || 'Media';
+  actionGroupChatLabel = chrome.i18n.getMessage('actionGroupChatLabel') || 'Chat management';
+  actionGroupContactsLabel = chrome.i18n.getMessage('actionGroupContactsLabel') || 'Contacts & profile';
+  actionGroupLabLabel = chrome.i18n.getMessage('actionGroupLabLabel') || 'Diagnostics & automation';
+  actionMenuHintLabel = chrome.i18n.getMessage('actionMenuHintLabel') || 'Arrow keys move, Enter selects, Esc closes.';
   backToModulesLabel = chrome.i18n.getMessage('backToModulesLabel') || 'Back to modules';
   newExecutionTitle = chrome.i18n.getMessage('newExecutionTitle') || 'New execution';
   newExecutionSubtitle = chrome.i18n.getMessage('newExecutionSubtitle') || 'Select a function to run on WhatsApp';
@@ -541,6 +609,7 @@ class Popup extends Component<{}, PopupState> {
   archiveStatusListener = 0;
   logListener = 0;
   scheduledStatusListener = 0;
+  commandPaletteOpener: HTMLElement | null = null;
 
   actions: Array<{ value: PopupAction, label: string, icon: UiIcon, labAction?: WaJsLabAction, needsChat?: boolean, needsContact?: boolean, needsText?: boolean, optionalText?: boolean, needsAttachment?: boolean, mediaType?: WaJsLabMediaType }> = [
     { value: 'sendMessage', label: this.functionSendMessageLabel, icon: 'send' },
@@ -607,6 +676,24 @@ class Popup extends Component<{}, PopupState> {
     clearInterval(this.logListener);
     clearInterval(this.scheduledStatusListener);
     chrome.storage.onChanged.removeListener(this.handleStorageChange);
+    window.removeEventListener('keydown', this.handleGlobalKeyDown);
+  }
+
+  handleGlobalKeyDown = (event: KeyboardEvent) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      this.openCommandPalette(document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (this.state.commandOpen) {
+        event.preventDefault();
+        this.closeCommandPalette();
+      } else if (this.state.actionMenuOpen) {
+        event.preventDefault();
+        this.closeActionMenu();
+      }
+    }
   }
 
   componentDidUpdate(prevProps: Readonly<{}>, prevState: Readonly<PopupState>) {
@@ -1290,16 +1377,247 @@ class Popup extends Component<{}, PopupState> {
 
   getModuleActionCount = (tab: PopupTab) => this.getModuleActions(tab).length;
 
+
+  getModuleIcon = (tab: PopupTab): UiIcon => {
+    switch (tab) {
+      case 'waExecutions': return 'zap';
+      case 'messageTemplates': return 'message';
+      case 'broadcasts': return 'send';
+      case 'automations': return 'clock';
+      case 'utilities': return 'search';
+      case 'webhooksApi': return 'refresh';
+      case 'improvements': return 'pin';
+      case 'businessTools': return 'user';
+      case 'export': return 'file';
+      case 'statistics': return 'list';
+      case 'history': return 'clock';
+      case 'settings': return 'settings';
+      default: return 'home';
+    }
+  }
+
+  getModuleGroupLabel = (groupId: string) => {
+    switch (groupId) {
+      case 'messaging': return this.moduleGroupMessagingLabel;
+      case 'tools': return this.moduleGroupToolsLabel;
+      case 'insights': return this.moduleGroupInsightsLabel;
+      default: return '';
+    }
+  }
+
+  getActionGroupLabel = (group: string) => {
+    switch (group) {
+      case 'messaging': return this.actionGroupMessagingLabel;
+      case 'media': return this.actionGroupMediaLabel;
+      case 'chat': return this.actionGroupChatLabel;
+      case 'contacts': return this.actionGroupContactsLabel;
+      default: return this.actionGroupLabLabel;
+    }
+  }
+
+  getModuleEntries = () => MODULE_GROUPS.flatMap(group => group.modules.map(moduleId => {
+    const tab = moduleId as PopupTab;
+    return {
+      tab,
+      groupId: group.id,
+      groupLabel: this.getModuleGroupLabel(group.id),
+      title: this.getPageTitle(tab),
+      description: this.getPageDescription(tab),
+      icon: this.getModuleIcon(tab)
+    };
+  }))
+
+  rememberModule = (tab: PopupTab): PopupTab[] => {
+    if (!NAV_MODULE_TABS.includes(tab)) return this.state.recentModules;
+    const recentModules = pushRecentModule(this.state.recentModules, tab, 4) as PopupTab[];
+    if (recentModules.join('|') !== this.state.recentModules.join('|')) persistRecentModules(recentModules);
+    return recentModules;
+  }
+
   openModule = (tab: PopupTab) => {
     const defaultAction = this.getModuleDefaultAction(tab);
+    const recentModules = this.rememberModule(tab);
     this.setState(state => ({
       activeTab: tab,
+      recentModules,
       selectedAction: defaultAction || state.selectedAction,
       actionMenuOpen: false,
+      actionMenuQuery: '',
+      actionMenuIndex: 0,
+      commandOpen: false,
+      commandQuery: '',
+      commandIndex: 0,
       archiveConfirmOpen: false,
       connectionError: undefined,
       labText: defaultAction === 'openNewChat' ? '' : state.labText
+    }), this.restoreCommandPaletteFocus);
+  }
+
+  openAction = (action: PopupAction) => {
+    const tab = getActionHomeModule(action) as PopupTab;
+    const recentModules = this.rememberModule(tab);
+    this.setState(state => ({
+      activeTab: tab,
+      recentModules,
+      selectedAction: action,
+      actionMenuOpen: false,
+      actionMenuQuery: '',
+      actionMenuIndex: 0,
+      commandOpen: false,
+      commandQuery: '',
+      commandIndex: 0,
+      archiveConfirmOpen: false,
+      connectionError: undefined,
+      labText: action === 'openNewChat' ? '' : state.labText
+    }), this.restoreCommandPaletteFocus);
+  }
+
+  selectAction = (action: PopupAction | '') => {
+    this.setState(state => ({
+      selectedAction: action,
+      actionMenuOpen: false,
+      actionMenuQuery: '',
+      actionMenuIndex: 0,
+      archiveConfirmOpen: false,
+      connectionError: undefined,
+      labText: action === 'openNewChat' ? '' : state.labText
     }));
+  }
+
+  toggleActionMenu = () => {
+    this.setState(state => ({
+      actionMenuOpen: !state.actionMenuOpen,
+      actionMenuQuery: '',
+      actionMenuIndex: 0
+    }));
+  }
+
+  closeActionMenu = () => {
+    this.setState({ actionMenuOpen: false, actionMenuQuery: '', actionMenuIndex: 0 });
+  }
+
+  getActionMenuData = () => {
+    const filtered = filterMenuItems(
+      this.actions,
+      this.state.actionMenuQuery,
+      action => [action.label, this.getActionGroupLabel(getActionGroupKey(action.value)), this.getQuickActionDescription(action.value)]
+    );
+    const groups = groupMenuItems(filtered, action => this.getActionGroupLabel(getActionGroupKey(action.value)));
+    const flat = groups.flatMap(group => group.items);
+    return { groups, flat };
+  }
+
+  restoreCommandPaletteFocus = () => {
+    const opener = this.commandPaletteOpener;
+    this.commandPaletteOpener = null;
+    if (opener && opener.isConnected) opener.focus();
+  }
+
+  openCommandPalette = (opener?: HTMLElement) => {
+    if (!this.state.commandOpen) {
+      this.commandPaletteOpener = opener || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    }
+    this.setState({
+      commandOpen: true,
+      commandQuery: '',
+      commandIndex: 0,
+      actionMenuOpen: false,
+      actionMenuQuery: '',
+      actionMenuIndex: 0
+    });
+  }
+
+  closeCommandPalette = () => {
+    this.setState({ commandOpen: false, commandQuery: '', commandIndex: 0 }, this.restoreCommandPaletteFocus);
+  }
+
+  handleCommandDialogKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input, button, [href], select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter(element => !element.hasAttribute('disabled') && element.tabIndex !== -1 && (element.offsetWidth > 0 || element.offsetHeight > 0 || element === document.activeElement));
+    if (focusable.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
+    const nextIndex = getFocusTrapIndex(currentIndex, event.shiftKey, focusable.length);
+    if (nextIndex >= 0) {
+      event.preventDefault();
+      focusable[nextIndex].focus();
+    }
+  }
+
+  getCommandItems = (): CommandItem[] => {
+    const moduleItems: CommandItem[] = this.getModuleEntries().map(entry => ({
+      id: `module:${entry.tab}`,
+      title: entry.title,
+      subtitle: entry.description,
+      group: entry.groupLabel,
+      icon: entry.icon,
+      tab: entry.tab
+    }));
+    const actionItems: CommandItem[] = this.actions.map(action => {
+      const tab = getActionHomeModule(action.value) as PopupTab;
+      return {
+        id: `action:${action.value}`,
+        title: action.label,
+        subtitle: `${this.getPageTitle(tab)} · ${this.getQuickActionDescription(action.value)}`,
+        group: this.getActionGroupLabel(getActionGroupKey(action.value)),
+        icon: action.icon,
+        tab,
+        action: action.value
+      };
+    });
+    const filtered = filterMenuItems([...moduleItems, ...actionItems], this.state.commandQuery, item => [item.title, item.subtitle, item.group]);
+    if (!this.state.commandQuery.trim() && this.state.recentModules.length > 0) {
+      const recentItems: CommandItem[] = this.state.recentModules.map(tab => ({
+        id: `recent:${tab}`,
+        title: this.getPageTitle(tab),
+        subtitle: this.getPageDescription(tab),
+        group: this.recentModulesLabel,
+        icon: this.getModuleIcon(tab),
+        tab
+      }));
+      return [...recentItems, ...filtered];
+    }
+    return filtered;
+  }
+
+  runCommandItem = (item: CommandItem) => {
+    if (item.action) this.openAction(item.action);
+    else this.openModule(item.tab);
+  }
+
+  handleCommandKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    const items = this.getCommandItems();
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      this.setState(state => ({ commandIndex: moveMenuIndex(state.commandIndex, delta, items.length) }));
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const item = items[this.state.commandIndex] || items[0];
+      if (item) this.runCommandItem(item);
+    }
+  }
+
+  handleActionMenuKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    const { flat } = this.getActionMenuData();
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      this.setState(state => ({
+        actionMenuOpen: true,
+        actionMenuIndex: moveMenuIndex(state.actionMenuIndex, delta, flat.length)
+      }));
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const action = flat[this.state.actionMenuIndex] || flat[0];
+      if (action) this.selectAction(action.value);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeActionMenu();
+    }
   }
 
   getLabPayload = (action: WaJsLabAction): WaJsLabPayload => {
@@ -1707,87 +2025,175 @@ class Popup extends Component<{}, PopupState> {
 
   isConnectionHealthy = () => this.state.connectionReady === true && !this.state.connectionError;
 
-  renderShell(children: ReactNode) {
-    return <main className="relative min-h-[38rem] w-[34rem] overflow-hidden bg-[#08111d] text-slate-100 shadow-2xl">
+  renderShell(children: ReactNode, options?: { hideNav?: boolean }) {
+    const hideNav = Boolean(options?.hideNav);
+    return <main className="relative min-h-[38rem] w-[36rem] overflow-hidden bg-[#08111d] text-slate-100 shadow-2xl">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_8%,rgba(16,185,129,0.20),transparent_28%),radial-gradient(circle_at_90%_12%,rgba(14,165,233,0.16),transparent_30%),linear-gradient(135deg,#0c1624_0%,#111827_55%,#07111c_100%)]"></div>
-      <div className="pointer-events-none absolute inset-0 opacity-[0.09]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.18) 1px, transparent 1px)', backgroundSize: '28px 28px' }}></div>
-      <div className="relative flex min-h-[38rem] flex-col">
-        {this.renderHeader()}
-        {children}
-        {this.renderFooter()}
+      <div className="pointer-events-none absolute inset-0 opacity-[0.09]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,.18) 1px, transparent 1px),linear-gradient(90deg, rgba(255,255,255,.18) 1px, transparent 1px)', backgroundSize: '28px 28px' }}></div>
+      <div className="relative flex min-h-[38rem]">
+        {!hideNav && this.renderNavRail()}
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {this.renderHeader(!hideNav)}
+          {children}
+          {this.renderFooter()}
+        </div>
       </div>
+      {!hideNav && this.state.commandOpen && this.renderCommandPalette()}
     </main>;
   }
 
-  renderHeader() {
+  renderNavButton(tab: PopupTab, label: string, icon: UiIcon) {
+    const active = this.state.activeTab === tab;
+    return <button
+      key={tab}
+      type="button"
+      onClick={() => this.openModule(tab)}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      title={label}
+      className={[
+        'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70',
+        active
+          ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/30'
+          : 'text-slate-400 hover:bg-white/8 hover:text-slate-100'
+      ].join(' ')}
+    >
+      {active && <span className="absolute -left-[0.42rem] h-5 w-1 rounded-r-full bg-emerald-400"></span>}
+      <Icon name={icon} className="h-[1.1rem] w-[1.1rem]" />
+    </button>;
+  }
+
+  renderNavRail() {
+    const groups = groupMenuItems(this.getModuleEntries(), entry => entry.groupId);
+
+    return <nav aria-label={this.navigationLabel} className="flex w-[3.75rem] shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-white/8 bg-slate-950/45 px-1.5 py-3">
+      {this.renderNavButton('modules', this.goHomeLabel, 'home')}
+      {groups.map(group => (
+        <div key={group.group} className="flex w-full flex-col items-center gap-1">
+          <span className="my-1 h-px w-6 shrink-0 bg-white/10"></span>
+          {group.items.map(entry => this.renderNavButton(entry.tab, entry.title, entry.icon))}
+        </div>
+      ))}
+      <span className="my-1 h-px w-6 shrink-0 bg-white/10"></span>
+      <div className="mt-auto pt-1">
+        {this.renderNavButton('settings', this.optionsPageTitle, 'settings')}
+      </div>
+    </nav>;
+  }
+
+  renderCommandPalette() {
+    const items = this.getCommandItems();
+    const activeIndex = items.length === 0 ? -1 : Math.min(Math.max(this.state.commandIndex, 0), items.length - 1);
+
+    return <div
+      className="absolute inset-0 z-50 flex items-start justify-center bg-slate-950/75 px-4 pt-14 backdrop-blur-sm"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) this.closeCommandPalette(); }}
+    >
+      <div role="dialog" aria-modal="true" aria-label={this.searchModulesLabel} onKeyDown={this.handleCommandDialogKeyDown} className="w-full max-w-[29rem] overflow-hidden rounded-2xl border border-white/12 bg-slate-950 shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
+          <Icon name="search" className="h-4 w-4 shrink-0 text-emerald-300" />
+          <input
+            autoFocus
+            value={this.state.commandQuery}
+            onChange={(event) => this.setState({ commandQuery: event.target.value, commandIndex: 0 })}
+            onKeyDown={this.handleCommandKeyDown}
+            placeholder={this.searchPlaceholderLabel}
+            aria-label={this.searchModulesLabel}
+            className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+          />
+          <button
+            type="button"
+            onClick={this.closeCommandPalette}
+            aria-label={this.cancelButtonLabel}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white"
+          >
+            <Icon name="x" className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="max-h-[22rem] overflow-y-auto p-2" role="listbox" aria-label={this.searchModulesLabel}>
+          {items.length === 0 && <div className="px-3 py-6 text-center text-sm text-slate-400">{this.searchEmptyLabel}</div>}
+          {items.map((item, index) => {
+            const selected = index === activeIndex;
+            const showGroupHeading = index === 0 || items[index - 1].group !== item.group;
+            return <div key={`${item.id}-${index}`}>
+              {showGroupHeading && <div className="px-3 pb-1 pt-2 text-[0.65rem] font-extrabold uppercase tracking-wide text-slate-500">{item.group}</div>}
+              <button
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onMouseEnter={() => this.setState({ commandIndex: index })}
+                onClick={() => this.runCommandItem(item)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${selected ? 'bg-emerald-400/15 text-white' : 'text-slate-200 hover:bg-white/5'}`}
+              >
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${selected ? 'bg-emerald-400/15 text-emerald-200' : 'bg-white/5 text-slate-400'}`}>
+                  <Icon name={item.icon} className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{item.title}</span>
+                  <span className="block truncate text-xs text-slate-400">{item.subtitle}</span>
+                </span>
+              </button>
+            </div>;
+          })}
+        </div>
+        <div className="border-t border-white/10 px-4 py-2 text-[0.68rem] text-slate-500">{this.searchHintLabel}</div>
+      </div>
+    </div>;
+  }
+
+  renderHeader(showNavigation = true) {
     const healthy = this.isConnectionHealthy();
     const checking = this.state.connectionChecking;
-    return <header className="px-7 pb-5 pt-7">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[1.15rem] bg-emerald-500/10 shadow-[0_0_40px_rgba(16,185,129,0.22)] ring-1 ring-emerald-400/25">
-            <img src="icons/wppconnect64.png" alt="" className="h-12 w-12 rounded-xl" />
-          </div>
+    const isHome = this.state.activeTab === 'modules';
+
+    return <header className="px-5 pb-4 pt-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <img src="icons/wppconnect64.png" alt="" className="h-9 w-9 shrink-0 rounded-xl ring-1 ring-emerald-400/25" />
           <div className="min-w-0">
-            <h1 className="truncate text-[1.55rem] font-extrabold tracking-normal text-white">{this.dashboardTitle}</h1>
-            <p className="truncate text-sm text-slate-400">{this.dashboardSubtitle}</p>
+            <h1 className="truncate text-[1.2rem] font-extrabold leading-6 text-white">{this.dashboardTitle}</h1>
+            <p className="truncate text-xs text-slate-400">{this.dashboardSubtitle}</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {showNavigation && <button
+            type="button"
+            onClick={(event) => this.openCommandPalette(event.currentTarget)}
+            aria-label={this.searchModulesLabel}
+            title={`${this.searchModulesLabel} (Ctrl+K)`}
+            className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/10 bg-slate-950/45 px-2.5 text-xs font-semibold text-slate-300 transition hover:border-emerald-400/35 hover:text-white"
+          >
+            <Icon name="search" className="h-4 w-4" />
+            <span>{this.searchShortcutLabel}</span>
+            <kbd className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[0.62rem] text-slate-400">Ctrl K</kbd>
+          </button>}
           <button
             type="button"
             disabled={checking}
             onClick={this.checkConnection}
-            className={`hidden min-h-11 items-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition sm:inline-flex ${healthy ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200' : 'border-amber-400/25 bg-amber-400/10 text-amber-100'} disabled:cursor-not-allowed disabled:opacity-70`}
+            title={checking ? this.connectionCheckingLabel : healthy ? this.whatsappConnectedLabel : this.checkConnectionLabel}
+            className={`inline-flex h-9 items-center gap-2 rounded-xl border px-2.5 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-70 ${healthy ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200' : 'border-amber-400/25 bg-amber-400/10 text-amber-100'}`}
           >
-            <span className={`h-2 w-2 rounded-full ${checking ? 'bg-sky-300' : healthy ? 'bg-emerald-300' : 'bg-amber-300'}`}></span>
-            <span>{checking ? this.connectionCheckingLabel : healthy ? this.whatsappConnectedLabel : this.checkConnectionLabel}</span>
+            <span className={`h-2 w-2 shrink-0 rounded-full ${checking ? 'bg-sky-300' : healthy ? 'bg-emerald-300' : 'bg-amber-300'}`}></span>
+            <span className="max-w-[8.5rem] truncate">{checking ? this.connectionCheckingLabel : healthy ? this.whatsappConnectedLabel : this.checkConnectionLabel}</span>
           </button>
-          <Button
-            type="button"
-            variant="glass"
-            className="shrink-0"
-            onClick={this.handleOptions}
-            icon={<Icon name={this.state.activeTab === 'settings' ? 'list' : 'settings'} className="h-5 w-5" />}
-          >
-            {this.state.activeTab === 'settings' ? this.settingsBackLabel : this.optionsButtonLabel}
-          </Button>
         </div>
       </div>
-      {this.state.activeTab !== 'modules' && <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-[1.15rem] bg-slate-950/28 p-2 ring-1 ring-white/7">
+      {showNavigation && !isHome && <div className="mt-4 flex min-w-0 items-center gap-1.5 text-xs">
         <button
           type="button"
           aria-label={this.backToModulesLabel}
           title={this.backToModulesLabel}
           onClick={() => this.openModule('modules')}
-          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-slate-300 transition hover:bg-white/5 hover:text-emerald-200"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-emerald-200"
         >
-          <Icon name="list" className="h-5 w-5 text-emerald-300" />
-          {this.modulesHomeLabel}
+          <Icon name="arrowLeft" className="h-4 w-4" />
         </button>
-        <div className="min-w-0 rounded-xl bg-slate-700/50 px-4 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,.08)]">
-          <div className="truncate text-sm font-extrabold text-white">{this.getPageTitle()}</div>
-          <div className="truncate text-xs text-slate-400">{this.getPageDescription()}</div>
-        </div>
+        <span className="shrink-0 font-semibold text-slate-500">{this.modulesHomeLabel}</span>
+        <Icon name="chevron" className="h-3.5 w-3.5 shrink-0 -rotate-90 text-slate-600" />
+        <span className="truncate font-extrabold text-white" title={this.getPageDescription()}>{this.getPageTitle()}</span>
       </div>}
     </header>;
-  }
-
-  renderTab(tab: PopupTab, icon: UiIcon, label: string) {
-    const active = this.state.activeTab === tab;
-    return <button
-      type="button"
-      onClick={() => this.setState({ activeTab: tab })}
-      className={[
-        'inline-flex h-12 items-center justify-center gap-3 rounded-xl text-sm font-bold transition',
-        active
-          ? 'bg-slate-700/72 text-white shadow-[inset_0_1px_0_rgba(255,255,255,.10),0_18px_34px_rgba(0,0,0,.20)]'
-          : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
-      ].join(' ')}
-    >
-      <Icon name={icon} className={active ? 'h-5 w-5 text-emerald-300' : 'h-5 w-5'} />
-      {label}
-    </button>;
   }
 
   renderFooter() {
@@ -1999,45 +2405,77 @@ class Popup extends Component<{}, PopupState> {
 
   renderActionSelector() {
     const selectedAction = this.getSelectedAction();
+    const { groups, flat } = this.getActionMenuData();
+    const activeIndex = flat.length === 0 ? -1 : (this.state.actionMenuIndex >= 0 && this.state.actionMenuIndex < flat.length ? this.state.actionMenuIndex : 0);
 
     return <div>
       <button
+        id="popup-action"
         type="button"
-        onClick={() => this.setState(state => ({ actionMenuOpen: !state.actionMenuOpen }))}
-        className="flex min-h-[2.9rem] w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/45 px-4 py-2 text-left text-sm text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,.04)] outline-none transition hover:border-emerald-400/35 focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-500"
+        aria-haspopup="listbox"
+        aria-expanded={this.state.actionMenuOpen}
+        aria-controls="popup-action-menu"
+        onClick={this.toggleActionMenu}
+        onKeyDown={(event) => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') this.handleActionMenuKeyDown(event); }}
+        className="flex min-h-[3.1rem] w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/45 px-3 py-2 text-left text-sm text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,.04)] outline-none transition hover:border-emerald-400/35 focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-500"
       >
         <span className="flex min-w-0 items-center gap-3">
-          <Icon name={selectedAction?.icon || 'list'} className="h-5 w-5 shrink-0 text-slate-500" />
-          <span className={selectedAction ? 'truncate text-slate-100' : 'truncate text-slate-400'}>{selectedAction?.label || this.selectFunctionLabel}</span>
+          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${selectedAction ? 'bg-emerald-400/15 text-emerald-300' : 'bg-white/5 text-slate-500'}`}>
+            <Icon name={selectedAction?.icon || 'list'} className="h-4 w-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[0.62rem] font-bold uppercase tracking-wide text-slate-500">{this.selectFunctionLabel}</span>
+            <span className={`block truncate font-bold ${selectedAction ? 'text-white' : 'text-slate-400'}`}>{selectedAction?.label || this.selectFunctionLabel}</span>
+          </span>
         </span>
-        <span className={`text-slate-500 transition ${this.state.actionMenuOpen ? 'rotate-180' : ''}`}>v</span>
+        <Icon name="chevron" className={`h-4 w-4 shrink-0 text-slate-500 transition ${this.state.actionMenuOpen ? 'rotate-180' : ''}`} />
       </button>
-      {this.state.actionMenuOpen && <div className="mt-2 max-h-80 w-full overflow-auto rounded-xl border border-white/10 bg-slate-950 p-1 shadow-2xl">
-        <button
-          type="button"
-          onClick={() => this.setState({ selectedAction: '', actionMenuOpen: false })}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-slate-400 transition hover:bg-white/10 hover:text-white"
-        >
-          <Icon name="list" className="h-4 w-4" />
-          {this.selectFunctionLabel}
-        </button>
-        {this.actions.map(action => (
-          <button
+      {this.state.actionMenuOpen && <div id="popup-action-menu" className="mt-2 overflow-hidden rounded-xl border border-white/12 bg-slate-950 shadow-2xl">
+        <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
+          <Icon name="search" className="h-4 w-4 shrink-0 text-slate-500" />
+          <input
+            autoFocus
+            value={this.state.actionMenuQuery}
+            onChange={(event) => this.setState({ actionMenuQuery: event.target.value, actionMenuIndex: 0 })}
+            onKeyDown={this.handleActionMenuKeyDown}
+            placeholder={this.searchActionsPlaceholderLabel}
+            aria-label={this.searchActionsPlaceholderLabel}
+            className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+          />
+          {this.state.actionMenuQuery && <button
             type="button"
-            key={action.value}
-            onClick={() => this.setState(state => ({
-              selectedAction: action.value,
-              actionMenuOpen: false,
-              archiveConfirmOpen: false,
-              connectionError: undefined,
-              labText: action.value === 'openNewChat' ? '' : state.labText
-            }))}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${this.state.selectedAction === action.value ? 'bg-emerald-500/15 text-emerald-100' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}
+            onClick={() => this.setState({ actionMenuQuery: '', actionMenuIndex: 0 })}
+            aria-label={this.cancelButtonLabel}
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/10 hover:text-white"
           >
-            <Icon name={action.icon} className="h-4 w-4 shrink-0 text-emerald-300" />
-            <span className="truncate">{action.label}</span>
-          </button>
-        ))}
+            <Icon name="x" className="h-3.5 w-3.5" />
+          </button>}
+        </div>
+        <div role="listbox" aria-label={this.selectFunctionLabel} className="max-h-72 overflow-y-auto p-1.5">
+          {flat.length === 0 && <div className="px-3 py-4 text-center text-xs text-slate-500">{this.searchEmptyLabel}</div>}
+          {groups.map(group => <div key={group.group} className="mb-1 last:mb-0">
+            <div className="px-2 pb-1 pt-2 text-[0.62rem] font-extrabold uppercase tracking-wide text-slate-500">{group.group}</div>
+            {group.items.map(action => {
+              const flatIndex = flat.indexOf(action);
+              const selected = this.state.selectedAction === action.value;
+              const highlighted = flatIndex === activeIndex;
+              return <button
+                key={action.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onMouseEnter={() => this.setState({ actionMenuIndex: flatIndex })}
+                onClick={() => this.selectAction(action.value)}
+                className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm transition ${highlighted ? 'bg-emerald-400/15 text-white' : 'text-slate-200 hover:bg-white/5'} ${selected ? 'font-bold' : ''}`}
+              >
+                <Icon name={action.icon} className={`h-4 w-4 shrink-0 ${selected ? 'text-emerald-300' : 'text-slate-400'}`} />
+                <span className="min-w-0 flex-1 truncate">{action.label}</span>
+                {selected && <Icon name="check" className="h-4 w-4 shrink-0 text-emerald-300" />}
+              </button>;
+            })}
+          </div>)}
+        </div>
+        <div className="border-t border-white/10 px-3 py-2 text-[0.65rem] text-slate-500">{this.actionMenuHintLabel}</div>
       </div>}
     </div>;
   }
@@ -2105,17 +2543,22 @@ class Popup extends Component<{}, PopupState> {
     return <button
       type="button"
       onClick={() => this.selectQuickAction(action)}
+      aria-pressed={active}
       className={[
-        'group flex min-h-[8.25rem] flex-col items-center justify-center rounded-xl border p-4 text-center transition',
+        'group flex min-h-[4.25rem] items-start gap-3 rounded-xl border p-3 text-left transition',
         className,
         active
           ? 'border-emerald-400/50 bg-emerald-400/10 shadow-[0_18px_38px_rgba(16,185,129,.12)]'
           : 'border-white/10 bg-slate-950/22 hover:border-emerald-400/35 hover:bg-white/10'
       ].join(' ')}
     >
-      <Icon name={icon} className="h-9 w-9 text-emerald-300 transition group-hover:scale-105" />
-      <div className="mt-4 text-sm font-extrabold text-white">{title}</div>
-      <div className="mt-1 text-xs leading-4 text-slate-400">{description}</div>
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active ? 'bg-emerald-400/15 text-emerald-200' : 'bg-white/5 text-emerald-300'}`}>
+        <Icon name={icon} className="h-[1.1rem] w-[1.1rem] transition group-hover:scale-105" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-extrabold leading-5 text-white">{title}</span>
+        <span className="mt-0.5 line-clamp-2 block text-xs leading-4 text-slate-400">{description}</span>
+      </span>
     </button>;
   }
 
@@ -2159,43 +2602,38 @@ class Popup extends Component<{}, PopupState> {
     </div>, 'bg-slate-900/60');
   }
 
-  renderProductModule(tab: PopupTab, title: string, description: string, icon: UiIcon, status: 'ready' | 'next') {
+  renderProductModule(tab: PopupTab, title: string, description: string, icon: UiIcon) {
     const active = this.state.activeTab === tab;
     const actionCount = this.getModuleActionCount(tab);
-    const statusClass = status === 'ready'
-      ? 'bg-emerald-400/12 text-emerald-300'
-      : 'bg-amber-400/12 text-amber-300';
 
     return <button
+      key={tab}
       type="button"
       onClick={() => this.openModule(tab)}
       className={[
-        'group grid min-h-[7.5rem] grid-cols-[2.75rem_minmax(0,1fr)] gap-3 rounded-xl border p-4 text-left transition',
+        'group grid grid-cols-[2.25rem_minmax(0,1fr)] gap-3 rounded-xl border p-3 text-left transition',
         active
           ? 'border-emerald-400/50 bg-emerald-400/10 shadow-[0_18px_38px_rgba(16,185,129,.12)]'
           : 'border-white/10 bg-slate-950/25 hover:border-emerald-400/35 hover:bg-white/10'
       ].join(' ')}
     >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-400/20 bg-emerald-400/10 text-emerald-300">
-        <Icon name={icon} className="h-5 w-5 transition group-enabled:group-hover:scale-105" />
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-emerald-400/20 bg-emerald-400/10 text-emerald-300">
+        <Icon name={icon} className="h-[1.1rem] w-[1.1rem] transition group-enabled:group-hover:scale-105" />
       </span>
       <span className="min-w-0">
-        <span className="flex justify-end">
-          <span className={`shrink-0 rounded-full px-2.5 py-1 text-[0.65rem] font-extrabold uppercase ${statusClass}`}>
-            {status === 'ready' ? this.productModuleReadyLabel : this.productModuleNextLabel}
-          </span>
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-sm font-extrabold leading-5 text-white">{title}</span>
+          {actionCount > 0 && <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[0.62rem] font-bold text-slate-400">{actionCount}</span>}
         </span>
-        <span className="mt-1 block text-sm font-extrabold leading-5 text-white">{title}</span>
-        <span className="mt-1 line-clamp-2 block text-xs leading-5 text-slate-400">{description}</span>
-        <span className="mt-3 flex items-center justify-between gap-2 text-[0.68rem] font-extrabold uppercase text-slate-500">
-          {actionCount > 0 && <span>{`${actionCount} ${this.moduleActionsAvailableLabel}`}</span>}
-          <span className="ml-auto text-emerald-300 transition group-hover:translate-x-0.5">{this.openModuleLabel}</span>
-        </span>
+        <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-slate-400">{description}</span>
       </span>
     </button>;
   }
 
   renderProductModules() {
+    const entries = this.getModuleEntries();
+    const recentTabs = this.state.recentModules.filter(tab => NAV_MODULE_TABS.includes(tab));
+
     return this.renderPanel(<>
       <div className="flex items-end justify-between gap-3">
         <div>
@@ -2203,17 +2641,34 @@ class Popup extends Component<{}, PopupState> {
           <p className="mt-1 text-sm leading-5 text-slate-400">{this.productModulesSubtitle}</p>
         </div>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        {this.renderProductModule('waExecutions', this.moduleWaExecutionsTitle, this.moduleWaExecutionsDescription, 'zap', 'ready')}
-        {this.renderProductModule('messageTemplates', this.moduleMessageTemplatesTitle, this.moduleMessageTemplatesDescription, 'message', 'ready')}
-        {this.renderProductModule('broadcasts', this.moduleBroadcastsTitle, this.moduleBroadcastsDescription, 'send', 'ready')}
-        {this.renderProductModule('automations', this.moduleAutomationsTitle, this.moduleAutomationsDescription, 'clock', 'ready')}
-        {this.renderProductModule('utilities', this.moduleUtilitiesTitle, this.moduleUtilitiesDescription, 'search', 'ready')}
-        {this.renderProductModule('webhooksApi', this.moduleWebhooksApiTitle, this.moduleWebhooksApiDescription, 'zap', 'ready')}
-        {this.renderProductModule('improvements', this.moduleImprovementsTitle, this.moduleImprovementsDescription, 'pin', 'ready')}
-        {this.renderProductModule('businessTools', this.moduleBusinessToolsTitle, this.moduleBusinessToolsDescription, 'user', 'ready')}
-        {this.renderProductModule('export', this.moduleExportTitle, this.moduleExportDescription, 'file', 'ready')}
-        {this.renderProductModule('statistics', this.moduleStatsTitle, this.moduleStatsDescription, 'list', 'ready')}
+      {recentTabs.length > 0 && <div className="mt-4 flex flex-wrap items-center gap-2">
+        <span className="text-[0.65rem] font-extrabold uppercase tracking-wide text-slate-500">{this.recentModulesLabel}</span>
+        {recentTabs.map(tab => {
+          const entry = entries.find(item => item.tab === tab);
+          if (!entry) return null;
+          return <button
+            key={tab}
+            type="button"
+            onClick={() => this.openModule(tab)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/35 px-2.5 py-1 text-xs font-semibold text-slate-300 transition hover:border-emerald-400/35 hover:text-white"
+          >
+            <Icon name={entry.icon} className="h-3.5 w-3.5 text-emerald-300" />
+            {entry.title}
+          </button>;
+        })}
+      </div>}
+      <div className="mt-4 space-y-4">
+        {MODULE_GROUPS.map(group => (
+          <div key={group.id}>
+            <div className="mb-2 text-[0.65rem] font-extrabold uppercase tracking-wide text-slate-500">{this.getModuleGroupLabel(group.id)}</div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {group.modules.map(moduleId => {
+                const entry = entries.find(item => item.tab === moduleId);
+                return entry ? this.renderProductModule(entry.tab, entry.title, entry.description, entry.icon) : null;
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </>);
   }
@@ -2848,7 +3303,7 @@ class Popup extends Component<{}, PopupState> {
           </Button>
         </div>
       </>)}
-    </div>);
+    </div>, { hideNav: true });
   }
 
   renderSendProgress() {
@@ -2890,7 +3345,6 @@ class Popup extends Component<{}, PopupState> {
     const progress = this.getArchiveProgress();
     const archiveStatus = this.state.archiveStatus;
     const isIndeterminate = Boolean(archiveStatus?.isProcessing && archiveStatus.totalItems === 0);
-
     return this.renderProgressShell(
       this.getArchiveTitle(),
       this.getArchiveProgressLabel(),

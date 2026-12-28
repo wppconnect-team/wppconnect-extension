@@ -950,7 +950,7 @@
         "description": "Título da seção de módulos do produto"
     },
     "productModulesSubtitle": {
-        "message": "O que já existe e o que vamos criar em seguida",
+        "message": "Tudo o que o Wppconnect pode fazer. Escolha um módulo para começar.",
         "description": "Subtítulo da seção de módulos do produto"
     },
     "productModuleReadyLabel": {
@@ -1010,7 +1010,7 @@
         "description": "Título do módulo de transmissões"
     },
     "moduleBroadcastsDescription": {
-        "message": "Execute campanhas personalizadas.",
+        "message": "Envie a mesma mensagem para uma lista de contatos.",
         "description": "Descrição do módulo de transmissões"
     },
     "moduleAutomationsTitle": {
@@ -1018,7 +1018,7 @@
         "description": "Título do módulo de automações"
     },
     "moduleAutomationsDescription": {
-        "message": "Agende qualquer execução.",
+        "message": "Agende qualquer ação da WA-JS para rodar automaticamente.",
         "description": "Descrição do módulo de automações"
     },
     "moduleUtilitiesTitle": {
@@ -1038,11 +1038,11 @@
         "description": "Descrição do módulo de webhooks e API"
     },
     "moduleImprovementsTitle": {
-        "message": "Melhorias",
+        "message": "Ferramentas de chat",
         "description": "Título do módulo de melhorias"
     },
     "moduleImprovementsDescription": {
-        "message": "Ações de produtividade em chats.",
+        "message": "Fixe, silencie, marque como lido e outras ações do dia a dia.",
         "description": "Descrição do módulo de melhorias"
     },
     "moduleBusinessToolsTitle": {
@@ -1288,5 +1288,77 @@
     "updateCheckFailedLabel": {
         "message": "Não foi possível verificar atualizações.",
         "description": "Erro ao verificar atualização"
+    },
+    "navigationLabel": {
+        "message": "Navegação principal",
+        "description": "Rótulo acessível da barra de navegação do popup"
+    },
+    "goHomeLabel": {
+        "message": "Início dos módulos",
+        "description": "Voltar para o painel de módulos"
+    },
+    "searchModulesLabel": {
+        "message": "Buscar módulos e ações",
+        "description": "Abrir a paleta de comandos"
+    },
+    "searchPlaceholderLabel": {
+        "message": "Buscar módulos e ações...",
+        "description": "Texto de busca da paleta de comandos"
+    },
+    "searchActionsPlaceholderLabel": {
+        "message": "Buscar ações...",
+        "description": "Texto de busca do seletor de ações"
+    },
+    "searchEmptyLabel": {
+        "message": "Nenhum módulo ou ação encontrado.",
+        "description": "Mensagem de busca sem resultados"
+    },
+    "searchHintLabel": {
+        "message": "Enter para abrir · Esc para fechar",
+        "description": "Dica de teclado da paleta de comandos"
+    },
+    "searchShortcutLabel": {
+        "message": "Buscar",
+        "description": "Rótulo do botão de busca no cabeçalho"
+    },
+    "moduleGroupMessagingLabel": {
+        "message": "Mensagens",
+        "description": "Título do grupo de módulos de envio"
+    },
+    "moduleGroupToolsLabel": {
+        "message": "Ferramentas",
+        "description": "Título do grupo de módulos de utilitários"
+    },
+    "moduleGroupInsightsLabel": {
+        "message": "Relatórios",
+        "description": "Título do grupo de módulos de dados"
+    },
+    "recentModulesLabel": {
+        "message": "Recentes",
+        "description": "Título de módulos abertos recentemente"
+    },
+    "actionGroupMessagingLabel": {
+        "message": "Mensagens",
+        "description": "Título de grupo do seletor de ações"
+    },
+    "actionGroupMediaLabel": {
+        "message": "Mídia",
+        "description": "Título de grupo do seletor de ações"
+    },
+    "actionGroupChatLabel": {
+        "message": "Gerenciar chats",
+        "description": "Título de grupo do seletor de ações"
+    },
+    "actionGroupContactsLabel": {
+        "message": "Contatos e perfil",
+        "description": "Título de grupo do seletor de ações"
+    },
+    "actionGroupLabLabel": {
+        "message": "Diagnóstico e automação",
+        "description": "Título de grupo do seletor de ações"
+    },
+    "actionMenuHintLabel": {
+        "message": "Setas navegam, Enter seleciona, Esc fecha.",
+        "description": "Dica de teclado do seletor de ações"
     }
 }

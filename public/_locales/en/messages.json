@@ -950,7 +950,7 @@
         "description": "Product modules section title"
     },
     "productModulesSubtitle": {
-        "message": "What already exists and what we will create next",
+        "message": "Everything Wppconnect can do. Pick a module to get started.",
         "description": "Product modules section subtitle"
     },
     "productModuleReadyLabel": {
@@ -1038,11 +1038,11 @@
         "description": "Webhooks and API module description"
     },
     "moduleImprovementsTitle": {
-        "message": "Improvements",
+        "message": "Chat tools",
         "description": "Improvements module title"
     },
     "moduleImprovementsDescription": {
-        "message": "Chat productivity actions.",
+        "message": "Pin, mute, mark read and other everyday chat actions.",
         "description": "Improvements module description"
     },
     "moduleBusinessToolsTitle": {
@@ -1288,5 +1288,77 @@
     "updateCheckFailedLabel": {
         "message": "Could not check updates.",
         "description": "Update check error"
+    },
+    "navigationLabel": {
+        "message": "Main navigation",
+        "description": "Accessible label for the popup navigation rail"
+    },
+    "goHomeLabel": {
+        "message": "Modules home",
+        "description": "Return to the modules dashboard"
+    },
+    "searchModulesLabel": {
+        "message": "Search modules and actions",
+        "description": "Open the command palette"
+    },
+    "searchPlaceholderLabel": {
+        "message": "Search modules and actions...",
+        "description": "Command palette search placeholder"
+    },
+    "searchActionsPlaceholderLabel": {
+        "message": "Search actions...",
+        "description": "Action picker search placeholder"
+    },
+    "searchEmptyLabel": {
+        "message": "No matching modules or actions.",
+        "description": "Empty search result message"
+    },
+    "searchHintLabel": {
+        "message": "Enter to open · Esc to close",
+        "description": "Command palette keyboard hint"
+    },
+    "searchShortcutLabel": {
+        "message": "Search",
+        "description": "Header search button label"
+    },
+    "moduleGroupMessagingLabel": {
+        "message": "Messaging",
+        "description": "Module group heading for sending features"
+    },
+    "moduleGroupToolsLabel": {
+        "message": "Tools",
+        "description": "Module group heading for utility features"
+    },
+    "moduleGroupInsightsLabel": {
+        "message": "Insights",
+        "description": "Module group heading for data features"
+    },
+    "recentModulesLabel": {
+        "message": "Recent",
+        "description": "Recently opened modules heading"
+    },
+    "actionGroupMessagingLabel": {
+        "message": "Messaging",
+        "description": "Action picker group heading"
+    },
+    "actionGroupMediaLabel": {
+        "message": "Media",
+        "description": "Action picker group heading"
+    },
+    "actionGroupChatLabel": {
+        "message": "Chat management",
+        "description": "Action picker group heading"
+    },
+    "actionGroupContactsLabel": {
+        "message": "Contacts & profile",
+        "description": "Action picker group heading"
+    },
+    "actionGroupLabLabel": {
+        "message": "Diagnostics & automation",
+        "description": "Action picker group heading"
+    },
+    "actionMenuHintLabel": {
+        "message": "Arrow keys move, Enter selects, Esc closes.",
+        "description": "Action picker keyboard hint"
     }
 }
