@@ -93,3 +93,51 @@ export function createLogStore(
         }
     };
 }
+
+export const APPEND_LOG_MESSAGE_TYPE = 'WPPCONNECT_APPEND_LOG';
+
+export type AppendLogMessage = {
+    type: typeof APPEND_LOG_MESSAGE_TYPE;
+    log: Log;
+};
+
+export type AppendLogResponse =
+    | { ok: true; logs: Log[] }
+    | { ok: false; error: string };
+
+type LogAppender = {
+    append: (entry: Log) => Promise<Log[]>;
+};
+
+function isAppendLogMessage(message: unknown): message is AppendLogMessage {
+    if (!message || typeof message !== 'object') return false;
+    const candidate = message as { type?: unknown; log?: unknown };
+    return candidate.type === APPEND_LOG_MESSAGE_TYPE && Boolean(candidate.log) && typeof candidate.log === 'object';
+}
+
+export function createLogAppendHandler(store: LogAppender) {
+    return (message: unknown, sendResponse: (response: AppendLogResponse) => void): boolean => {
+        if (!isAppendLogMessage(message)) return false;
+        void store.append(message.log).then(
+            logs => sendResponse({ ok: true, logs }),
+            error => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) })
+        );
+        return true;
+    };
+}
+
+export function createLogClient(sendMessage: (message: AppendLogMessage) => Promise<unknown>) {
+    return {
+        async append(log: Log): Promise<Log[]> {
+            const response = await sendMessage({ type: APPEND_LOG_MESSAGE_TYPE, log });
+            if (!response || typeof response !== 'object' || (response as { ok?: unknown }).ok !== true) {
+                const error = response && typeof response === 'object' && typeof (response as { error?: unknown }).error === 'string'
+                    ? (response as { error: string }).error
+                    : 'Failed to append log.';
+                throw new Error(error);
+            }
+            const logs = (response as { logs?: unknown }).logs;
+            return Array.isArray(logs) ? logs as Log[] : [];
+        }
+    };
+}

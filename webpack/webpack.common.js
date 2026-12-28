@@ -6,6 +6,7 @@ const srcDir = path.join(__dirname, '..', 'src');
 module.exports = {
     entry: {
         popup: path.join(srcDir, 'popup.tsx'),
+        background: path.join(srcDir, 'background.ts'),
         options: path.join(srcDir, 'options.tsx'),
         content_script: path.join(srcDir, 'content_script.ts'),
         'wa-js': path.join(srcDir, 'wa-js.ts'),
