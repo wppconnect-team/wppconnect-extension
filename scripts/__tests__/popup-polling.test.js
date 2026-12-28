@@ -350,5 +350,59 @@ test('sameLogs and sameScheduledExecutions compare persisted snapshots without r
   assert.equal(sameScheduledExecutions(executions, executionCopies), true)
   assert.equal(sameScheduledExecutions(executions, [{ ...executions[0], status: 'running' }]), false)
   assert.equal(sameScheduledExecutions(executions, [{ ...executions[0], updatedAt: 6 }]), false)
+  assert.equal(sameScheduledExecutions(executions, [{ ...executions[0], updatedAt: 6 }]), false)
   assert.equal(sameScheduledExecutions(executions, []), false)
+})
+
+test('snapshot comparisons detect hash, successful contact, payload and result changes', async () => {
+  const { sameQueueStatus, sameScheduledExecutions } = await import(snapshotsUrl)
+  const failedBase = {
+    isProcessing: false,
+    totalItems: 1,
+    processedItems: 0,
+    remainingItems: 0,
+    elapsedTime: 100,
+    sendingMessage: false,
+    waiting: false,
+    failedItems: 1,
+    items: [{
+      detail: { contact: '5511999999999', message: 'first', attachment: null, buttons: [], delay: 1, hash: 11 },
+      elapsedTime: 12,
+      error: 'Number not on WhatsApp'
+    }]
+  }
+  assert.equal(sameQueueStatus(failedBase, {
+    ...failedBase,
+    items: [{ ...failedBase.items[0], detail: { ...failedBase.items[0].detail, hash: 12 } }]
+  }), false)
+
+  const sentBase = {
+    isProcessing: false,
+    totalItems: 1,
+    processedItems: 1,
+    remainingItems: 0,
+    elapsedTime: 100,
+    sendingMessage: false,
+    waiting: false,
+    failedItems: 0,
+    items: [{ detail: { contact: '5511000000001', message: 'first' }, elapsedTime: 12 }]
+  }
+  assert.equal(sameQueueStatus(sentBase, {
+    ...sentBase,
+    items: [{ ...sentBase.items[0], detail: { ...sentBase.items[0].detail, contact: '5511000000002' } }]
+  }), false)
+
+  const execution = {
+    id: 'e1',
+    label: 'daily',
+    target: 'a',
+    scheduledAt: 10,
+    createdAt: 1,
+    updatedAt: 5,
+    status: 'completed',
+    payload: { kind: 'archiveChats', delayMs: 100 },
+    result: { archived: 1 }
+  }
+  assert.equal(sameScheduledExecutions([execution], [{ ...execution, payload: { kind: 'archiveChats', delayMs: 200 } }]), false)
+  assert.equal(sameScheduledExecutions([execution], [{ ...execution, result: { archived: 2 } }]), false)
 })

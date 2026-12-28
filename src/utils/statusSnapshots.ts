@@ -21,6 +21,7 @@ function sameRetryDetail(left: unknown, right: unknown): boolean {
   return leftDetail.contact === rightDetail.contact
     && leftDetail.message === rightDetail.message
     && Object.is(leftDetail.delay, rightDetail.delay)
+    && Object.is(leftDetail.hash, rightDetail.hash)
     && sameJsonValue(leftDetail.attachment, rightDetail.attachment)
     && sameJsonValue(leftDetail.buttons, rightDetail.buttons);
 }
@@ -29,7 +30,7 @@ function sameQueueItem(left: QueueStatus['items'][number], right: QueueStatus['i
   if (left === right) return true;
   if (!left || !right) return false;
   if (left.elapsedTime !== right.elapsedTime || left.error !== right.error) return false;
-  if (!left.error) return true;
+  if (!left.error) return (left.detail as { contact?: unknown } | null)?.contact === (right.detail as { contact?: unknown } | null)?.contact;
   return sameRetryDetail(left.detail, right.detail);
 }
 
@@ -101,7 +102,9 @@ function sameScheduledExecution(left: ScheduledExecution, right: ScheduledExecut
     && left.createdAt === right.createdAt
     && left.updatedAt === right.updatedAt
     && left.status === right.status
-    && left.error === right.error;
+    && left.error === right.error
+    && sameJsonValue(left.payload, right.payload)
+    && sameJsonValue(left.result, right.result);
 }
 
 export function sameScheduledExecutions(left: ScheduledExecution[], right: ScheduledExecution[]): boolean {
