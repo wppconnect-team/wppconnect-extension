@@ -124,8 +124,8 @@ export class AsyncEventQueue {
     }
 
     public resume() {
-        if (this.paused && this.pausePromiseResolve) {
-            this.paused = false;
+        this.paused = false;
+        if (this.pausePromiseResolve) {
             this.pausePromiseResolve();
             this.pausePromiseResolve = null;
         }

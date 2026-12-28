@@ -233,6 +233,22 @@
         "message": "Queue finished",
         "description": "Popup completed queue title"
     },
+    "queuePausedLabel": {
+        "message": "Queue paused",
+        "description": "Popup paused queue title"
+    },
+    "pauseQueueLabel": {
+        "message": "Pause",
+        "description": "Button to pause the running queue"
+    },
+    "resumeQueueLabel": {
+        "message": "Resume",
+        "description": "Button to resume the paused queue"
+    },
+    "retryFailedLabel": {
+        "message": "Retry failed",
+        "description": "Button to retry failed queue items"
+    },
     "optionsPageTitle": {
         "message": "Wppconnect settings",
         "description": "Options page title"
@@ -520,6 +536,10 @@
     "contactsHelperLabel": {
         "message": "Paste contacts separated by comma, semicolon or line break.",
         "description": "Contacts helper text"
+    },
+    "invalidContactsLabel": {
+        "message": "Invalid numbers ignored",
+        "description": "Warning label shown when pasted contacts are invalid"
     },
     "todaySentLabel": {
         "message": "Sent today",

@@ -8,5 +8,6 @@ export type Message = {
     buttons: MessageButtonsTypes[],
     delay?: number,
     scheduledAt?: number,
-    batchId?: string
+    batchId?: string,
+    hash?: number
 }

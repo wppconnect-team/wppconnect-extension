@@ -18,6 +18,8 @@ import ArchiveForm from './components/organisms/ArchiveForm';
 import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
 import MessageForm from './components/organisms/MessageForm';
+import { parseContactInput, summarizeContactInput } from './utils/contacts';
+import { collectFailedMessages } from './utils/queueRetry';
 
 const PopupMessageManager = new AsyncChromeMessageManager('popup');
 
@@ -125,6 +127,7 @@ type ExtensionUpdateInfo = {
 type PopupState = {
   contacts: string,
   duplicatedContacts: number,
+  queuePaused: boolean,
   status?: QueueStatus,
   archiveStatus?: ArchiveStatus,
   confirmed: boolean,
@@ -229,6 +232,7 @@ class Popup extends Component<{}, PopupState> {
     this.state = {
       contacts: '',
       duplicatedContacts: 0,
+      queuePaused: false,
       status: undefined,
       archiveStatus: undefined,
       confirmed: true,
@@ -298,8 +302,13 @@ class Popup extends Component<{}, PopupState> {
   contactsLabel = chrome.i18n.getMessage('contactsLabel') || 'Contacts';
   uniqueContactsLabel = chrome.i18n.getMessage('uniqueContactsLabel') || 'Unique';
   totalContactsLabel = chrome.i18n.getMessage('totalContactsLabel') || 'Total';
+  invalidContactsLabel = chrome.i18n.getMessage('invalidContactsLabel') || 'Invalid numbers ignored';
   readyToSendLabel = chrome.i18n.getMessage('readyToSendLabel') || 'Ready to send';
   queueFinishedLabel = chrome.i18n.getMessage('queueFinishedLabel') || 'Queue finished';
+  queuePausedLabel = chrome.i18n.getMessage('queuePausedLabel') || 'Queue paused';
+  pauseQueueLabel = chrome.i18n.getMessage('pauseQueueLabel') || 'Pause';
+  resumeQueueLabel = chrome.i18n.getMessage('resumeQueueLabel') || 'Resume';
+  retryFailedLabel = chrome.i18n.getMessage('retryFailedLabel') || 'Retry failed';
   archiveChatsButtonLabel = chrome.i18n.getMessage('archiveChatsButtonLabel') || 'Archive chats';
   archiveChatsConfirmLabel = chrome.i18n.getMessage('archiveChatsConfirmLabel') || 'Archive all non-archived chats?';
   archiveConfirmDescriptionLabel = chrome.i18n.getMessage('archiveConfirmDescriptionLabel') || 'This will process every visible non-archived WhatsApp Web chat that can be archived.';
@@ -613,6 +622,7 @@ class Popup extends Component<{}, PopupState> {
     PopupMessageManager.sendMessage(ChromeMessageTypes.QUEUE_STATUS, undefined).then((status) => {
       this.setState(prevState => ({
         status,
+        queuePaused: status.isProcessing ? prevState.queuePaused : false,
         connectionError: prevState.connectionReady === false ? prevState.connectionError : undefined
       }));
     }).catch((error) => {
@@ -853,7 +863,7 @@ class Popup extends Component<{}, PopupState> {
   }
 
   handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
-    this.setState({ contacts: event.target.value.replace(/[^\d\n\t,;]*/g, '') });
+    this.setState({ contacts: event.target.value.replace(/[^\d+\n\t,;().\s-]/g, '') });
   }
 
   handleLabAttachmentChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -881,42 +891,17 @@ class Popup extends Component<{}, PopupState> {
     this.setState({ labAttachment: null });
   }
 
-  getContactList = () => {
-    return this.state.contacts
-      .split(/[\n\t,;]/)
-      .map(str => str.trim().replace(/[\D]*/g, ''))
-      .filter(str => str !== '');
-  }
-
-  getContactSummary = () => {
-    const contactList = this.getContactList();
-    const uniqueContacts = contactList.filter((contact, index) => contactList.indexOf(contact) === index);
-
-    return {
-      total: contactList.length,
-      unique: uniqueContacts.length,
-      duplicated: contactList.length - uniqueContacts.length
-    };
-  }
+  getContactSummary = () => summarizeContactInput(this.state.contacts, this.state.bulkDraft.prefix);
 
   parseContacts = (prefix: number) => {
-    const prefixToString = (prefix === 0 ? '' : prefix).toString();
-    const contactList = this.getContactList();
-    const pristinedContactsWithPrefix = contactList.map(s => prefixToString.concat(s));
-    let duplicatedContacts = 0;
+    const parsed = parseContactInput(this.state.contacts, prefix);
 
-    const contacts = pristinedContactsWithPrefix.filter((contact: string, index: number) => {
-      const result = pristinedContactsWithPrefix.indexOf(contact) === index;
-      if (!result) {
-        duplicatedContacts += 1;
-        PopupMessageManager.sendMessage(ChromeMessageTypes.ADD_LOG, { level: 2, message: this.duplicatedNumberPopup, attachment: false, contact });
-      }
-
-      return result;
+    parsed.duplicates.forEach(contact => {
+      PopupMessageManager.sendMessage(ChromeMessageTypes.ADD_LOG, { level: 2, message: this.duplicatedNumberPopup, attachment: false, contact });
     });
 
-    this.setState({ duplicatedContacts });
-    return contacts;
+    this.setState({ duplicatedContacts: parsed.duplicates.length });
+    return parsed.contacts;
   }
 
   saveMessageTemplate = () => {
@@ -1110,6 +1095,27 @@ class Popup extends Component<{}, PopupState> {
     }));
   }
 
+  toggleQueuePause = () => {
+    const paused = this.state.queuePaused;
+    const messageType = paused ? ChromeMessageTypes.RESUME_QUEUE : ChromeMessageTypes.PAUSE_QUEUE;
+    PopupMessageManager.sendMessage(messageType, undefined).then((applied) => {
+      if (applied) this.setState({ queuePaused: !paused });
+    }).catch((error) => {
+      this.setState({ connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel });
+    });
+  }
+
+  retryFailedMessages = () => {
+    const failedMessages = collectFailedMessages(this.state.status);
+    if (failedMessages.length === 0) return;
+
+    failedMessages.forEach(message => {
+      PopupMessageManager.sendMessage(ChromeMessageTypes.SEND_MESSAGE, message)
+        .catch((error) => this.setState({ connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel }));
+    });
+    this.setState(this.finishOperationState({ confirmed: false, activeOperation: 'send', queuePaused: false }));
+  }
+
   startSendMessages = () => {
     this.beginOperation('executing');
     const language = getActiveLanguage();
@@ -1124,7 +1130,7 @@ class Popup extends Component<{}, PopupState> {
         PopupMessageManager.sendMessage(ChromeMessageTypes.SEND_MESSAGE, { contact, message: data.message, attachment: data.attachment, buttons: data.buttons, delay: data.delay })
           .catch((error) => this.setState({ connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel }));
       });
-      this.setState(this.finishOperationState({ confirmed: false, activeOperation: 'send' }));
+      this.setState(this.finishOperationState({ confirmed: false, activeOperation: 'send', queuePaused: false }));
     });
   }
 
@@ -1873,6 +1879,7 @@ class Popup extends Component<{}, PopupState> {
           {this.renderMiniMetric(this.uniqueContactsLabel, summary.unique)}
           {this.renderMiniMetric(this.duplicatedContactsPopup, summary.duplicated)}
         </div>
+        {summary.invalid > 0 && <p className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100">{this.invalidContactsLabel}: {summary.invalid}</p>}
         <p className="text-xs leading-5 text-slate-500">{this.prefixFooterNotePopup}</p>
       </form>;
     }
@@ -2811,7 +2818,7 @@ class Popup extends Component<{}, PopupState> {
     </>);
   }
 
-  renderProgressShell(title: string, label: string, progress: number, metrics: ReactNode, cancel: () => void, done: () => void, isProcessing?: boolean, currentChat?: string) {
+  renderProgressShell(title: string, label: string, progress: number, metrics: ReactNode, cancel: () => void, done: () => void, isProcessing?: boolean, currentChat?: string, extraAction?: { label: string; onClick: () => void; variant?: 'primary' | 'secondary' }, isPaused?: boolean) {
     return this.renderShell(<div className="px-7 pb-6">
       {this.renderPanel(<>
         <div className="mb-5 flex items-center justify-between gap-4">
@@ -2823,7 +2830,7 @@ class Popup extends Component<{}, PopupState> {
         </div>
         <div className="h-3 overflow-hidden rounded-full bg-slate-950/70 ring-1 ring-white/10">
           <div
-            className={`h-full rounded-full progress-bar${isProcessing ? ' progress-bar-animated' : ''}`}
+            className={`h-full rounded-full progress-bar${isProcessing && !isPaused ? ' progress-bar-animated' : ''}`}
             style={{ width: `${Math.max(progress, isProcessing && progress === 0 ? 8 : progress)}%` }}
           ></div>
         </div>
@@ -2832,9 +2839,14 @@ class Popup extends Component<{}, PopupState> {
           <span className="font-mono">{currentChat}</span>
         </div>}
         <div className="mt-5 grid grid-cols-2 gap-3">{metrics}</div>
-        <Button className="mt-5 w-full" variant={isProcessing ? 'danger' : 'primary'} type="button" onClick={isProcessing ? cancel : done}>
-          {isProcessing ? this.cancelButtonLabel : this.okButtonLabel}
-        </Button>
+        <div className="mt-5 flex gap-2">
+          {extraAction && <Button className="flex-1" variant={extraAction.variant || 'secondary'} type="button" onClick={extraAction.onClick}>
+            {extraAction.label}
+          </Button>}
+          <Button className="flex-1" variant={isProcessing ? 'danger' : extraAction ? 'secondary' : 'primary'} type="button" onClick={isProcessing ? cancel : done}>
+            {isProcessing ? this.cancelButtonLabel : this.okButtonLabel}
+          </Button>
+        </div>
       </>)}
     </div>);
   }
@@ -2842,20 +2854,35 @@ class Popup extends Component<{}, PopupState> {
   renderSendProgress() {
     const progress = this.getProgress();
     const status = this.state.status;
+    const isProcessing = Boolean(status?.isProcessing);
+    const paused = isProcessing && this.state.queuePaused;
+    const failedMessages = isProcessing ? [] : collectFailedMessages(status);
+    const action = isProcessing ? {
+      label: paused ? this.resumeQueueLabel : this.pauseQueueLabel,
+      onClick: this.toggleQueuePause,
+      variant: (paused ? 'primary' : 'secondary') as 'primary' | 'secondary'
+    } : failedMessages.length > 0 ? {
+      label: `${this.retryFailedLabel} (${failedMessages.length})`,
+      onClick: this.retryFailedMessages,
+      variant: 'primary' as const
+    } : undefined;
 
     return this.renderProgressShell(
-      status?.isProcessing ? this.sendingMessagePopup : this.queueFinishedLabel,
-      status?.isProcessing ? this.sendingPopup : this.readyToSendLabel,
+      isProcessing ? (paused ? this.queuePausedLabel : this.sendingMessagePopup) : this.queueFinishedLabel,
+      isProcessing ? (paused ? this.queuePausedLabel : this.sendingPopup) : this.readyToSendLabel,
       progress,
       <>
         {this.renderMiniMetric(this.messageTimePopup, this.formatTime(status?.elapsedTime || 0))}
         {status?.waiting ? this.renderMiniMetric(this.waitingPopup, this.formatTime(status.waiting)) : this.renderMiniMetric(this.duplicatedContactsPopup, this.state.duplicatedContacts)}
         {this.renderMiniMetric(this.messagesSentPopup, status?.processedItems || 0)}
-        {this.renderMiniMetric(status?.isProcessing ? this.messagesLeftPopup : this.messagesNotSentPopup, status?.isProcessing ? status?.remainingItems || 0 : status?.failedItems || 0)}
+        {this.renderMiniMetric(isProcessing ? this.messagesLeftPopup : this.messagesNotSentPopup, isProcessing ? status?.remainingItems || 0 : status?.failedItems || 0)}
       </>,
       () => PopupMessageManager.sendMessage(ChromeMessageTypes.STOP_QUEUE, undefined),
       () => this.setState({ confirmed: true, activeOperation: undefined }),
-      status?.isProcessing
+      isProcessing,
+      undefined,
+      action,
+      paused
     );
   }
 
