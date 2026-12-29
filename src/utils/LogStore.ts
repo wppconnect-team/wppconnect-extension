@@ -90,16 +90,31 @@ export function createLogStore(
             // Keep the chain alive after a failed read or write so later logs are not dropped.
             pendingWrite = write.then(() => undefined, () => undefined);
             return write;
+        },
+        clear(): Promise<Log[]> {
+            const write = pendingWrite.then(() => runExclusive(LOG_LOCK_NAME, async () => {
+                await setLogs([]);
+                return [];
+            }));
+            pendingWrite = write.then(() => undefined, () => undefined);
+            return write;
         }
     };
 }
 
 export const APPEND_LOG_MESSAGE_TYPE = 'WPPCONNECT_APPEND_LOG';
+export const CLEAR_LOGS_MESSAGE_TYPE = 'WPPCONNECT_CLEAR_LOGS';
 
 export type AppendLogMessage = {
     type: typeof APPEND_LOG_MESSAGE_TYPE;
     log: Log;
 };
+
+export type ClearLogsMessage = {
+    type: typeof CLEAR_LOGS_MESSAGE_TYPE;
+};
+
+export type LogMessage = AppendLogMessage | ClearLogsMessage;
 
 export type AppendLogResponse =
     | { ok: true; logs: Log[] }
@@ -107,6 +122,10 @@ export type AppendLogResponse =
 
 type LogAppender = {
     append: (entry: Log) => Promise<Log[]>;
+};
+
+type LogClearer = {
+    clear: () => Promise<Log[]>;
 };
 
 function isAppendLogMessage(message: unknown): message is AppendLogMessage {
@@ -117,29 +136,61 @@ function isAppendLogMessage(message: unknown): message is AppendLogMessage {
     return typeof log.level === 'number' && typeof log.message === 'string';
 }
 
+function isClearLogsMessage(message: unknown): message is ClearLogsMessage {
+    if (!message || typeof message !== 'object') return false;
+    const candidate = message as { type?: unknown };
+    // Reject nested envelopes or extra payload on a payload-free request.
+    return candidate.type === CLEAR_LOGS_MESSAGE_TYPE && Object.keys(candidate).length === 1;
+}
+
+function respondWithLogs(
+    operation: Promise<Log[]>,
+    sendResponse: (response: AppendLogResponse) => void
+) {
+    void operation.then(
+        logs => sendResponse({ ok: true, logs }),
+        error => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) })
+    );
+}
+
 export function createLogAppendHandler(store: LogAppender) {
     return (message: unknown, sendResponse: (response: AppendLogResponse) => void): boolean => {
         if (!isAppendLogMessage(message)) return false;
-        void store.append(message.log).then(
-            logs => sendResponse({ ok: true, logs }),
-            error => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) })
-        );
+        respondWithLogs(store.append(message.log), sendResponse);
         return true;
     };
 }
 
-export function createLogClient(runtime: { sendMessage: (message: AppendLogMessage) => Promise<unknown> }) {
+export function createLogMessageHandler(store: LogAppender & LogClearer) {
+    const appendHandler = createLogAppendHandler(store);
+    return (message: unknown, sendResponse: (response: AppendLogResponse) => void): boolean => {
+        if (isClearLogsMessage(message)) {
+            respondWithLogs(store.clear(), sendResponse);
+            return true;
+        }
+        return appendHandler(message, sendResponse);
+    };
+}
+
+export function createLogClient(runtime: { sendMessage: (message: LogMessage) => Promise<unknown> }) {
+    const request = async (message: LogMessage, fallbackError: string): Promise<Log[]> => {
+        const response = await runtime.sendMessage(message);
+        if (!response || typeof response !== 'object' || (response as { ok?: unknown }).ok !== true) {
+            const error = response && typeof response === 'object' && typeof (response as { error?: unknown }).error === 'string'
+                ? (response as { error: string }).error
+                : fallbackError;
+            throw new Error(error);
+        }
+        const logs = (response as { logs?: unknown }).logs;
+        return Array.isArray(logs) ? logs as Log[] : [];
+    };
+
     return {
-        async append(log: Log): Promise<Log[]> {
-            const response = await runtime.sendMessage({ type: APPEND_LOG_MESSAGE_TYPE, log });
-            if (!response || typeof response !== 'object' || (response as { ok?: unknown }).ok !== true) {
-                const error = response && typeof response === 'object' && typeof (response as { error?: unknown }).error === 'string'
-                    ? (response as { error: string }).error
-                    : 'Failed to append log.';
-                throw new Error(error);
-            }
-            const logs = (response as { logs?: unknown }).logs;
-            return Array.isArray(logs) ? logs as Log[] : [];
+        append(log: Log): Promise<Log[]> {
+            return request({ type: APPEND_LOG_MESSAGE_TYPE, log }, 'Failed to append log.');
+        },
+        clear(): Promise<Log[]> {
+            return request({ type: CLEAR_LOGS_MESSAGE_TYPE }, 'Failed to clear logs.');
         }
     };
 }

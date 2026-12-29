@@ -1,8 +1,10 @@
 import React, { Component, MouseEvent } from 'react';
 import type Log from '../../types/Log';
+import { createLogClient } from '../../utils/LogStore';
 import Button from '../atoms/Button';
 import Box from '../molecules/Box';
 
+const LogTableLogClient = createLogClient(chrome.runtime);
 export default class LogTable extends Component<{ className?: string }, { logs: Log[] }>{
     constructor(props: { className?: string }) {
         super(props);
@@ -27,8 +29,9 @@ export default class LogTable extends Component<{ className?: string }, { logs: 
     }
 
     handleClear = (event: MouseEvent<HTMLButtonElement>) => {
-        chrome.storage.local.set({ logs: [] });
-        this.setState({ logs: [] });
+        LogTableLogClient.clear()
+            .then(logs => this.setState({ logs }))
+            .catch(error => console.error('Wppconnect.clearLogs', error));
     }
 
     handleUpdate = (event: MouseEvent<HTMLButtonElement>) => {
