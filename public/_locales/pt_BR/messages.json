@@ -4,7 +4,7 @@
         "description": "Nome da extensão"
     },
     "appDesc": {
-        "message": "Extensão do Chrome que permite enviar mensagens em massa via WhatsApp™ Web",
+        "message": "Prepare mensagens em lote no WhatsApp Web, reutilize modelos e agende envios para contatos autorizados.",
         "description": "Descrição da extensão"
     },
     "logTableTitle": {

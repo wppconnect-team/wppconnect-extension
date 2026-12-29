@@ -11,7 +11,9 @@
 
 # Wppconnect Extension
 
-Envie mensagens e anexos configurados por uma extensão Chrome para WhatsApp Web.
+Prepare mensagens em lote para contatos autorizados, salve modelos e agende envios no WhatsApp Web.
+
+[Instalar pela Chrome Web Store](https://chromewebstore.google.com/detail/wppconnect-extension/ejamgmkhipipigkanaefjklolfddmlel?utm_source=github_pt_br&utm_medium=readme&utm_campaign=store_listing)
 
 Um projeto do ecossistema WPPConnect, mantido pela WPPConnect Team.
 
@@ -31,7 +33,7 @@ Para usuários que precisam de uma interface de navegador sobre WA-JS para mensa
 
 ## Primeiros passos
 
-Instale pela [Chrome Web Store](https://chromewebstore.google.com/detail/wppconnect-extension/ejamgmkhipipigkanaefjklolfddmlel), abra o WhatsApp Web, clique no ícone da extensão e abra **Options** para configurar mensagem, anexo e destinatários autorizados. Use **Send** apenas após revisar essas opções.
+Instale pela [Chrome Web Store](https://chromewebstore.google.com/detail/wppconnect-extension/ejamgmkhipipigkanaefjklolfddmlel?utm_source=github_pt_br&utm_medium=readme&utm_campaign=store_listing), abra o WhatsApp Web, clique no ícone da extensão e abra **Options** para configurar mensagem, anexo e destinatários autorizados. Use **Send** apenas após revisar essas opções.
 
 Para desenvolver pelos fontes use Node.js **24** e npm:
 

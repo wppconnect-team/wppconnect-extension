@@ -11,7 +11,9 @@
 
 # Wppconnect Extension
 
-Send configured messages and attachments through a Chrome extension for WhatsApp Web.
+Prepare bulk messages for opted-in contacts, save templates, and schedule messages in WhatsApp Web.
+
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/wppconnect-extension/ejamgmkhipipigkanaefjklolfddmlel?utm_source=github_en&utm_medium=readme&utm_campaign=store_listing)
 
 A project in the WPPConnect ecosystem, maintained by WPPConnect Team.
 
@@ -31,7 +33,7 @@ For users who want a browser UI over WA-JS for authorized messaging. WhatsApp We
 
 ## Getting started
 
-Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/wppconnect-extension/ejamgmkhipipigkanaefjklolfddmlel), open WhatsApp Web, click the extension icon, and open **Options** to configure a message, attachment and authorized recipients. Use **Send** only after reviewing those settings.
+Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/wppconnect-extension/ejamgmkhipipigkanaefjklolfddmlel?utm_source=github_en&utm_medium=readme&utm_campaign=store_listing), open WhatsApp Web, click the extension icon, and open **Options** to configure a message, attachment and authorized recipients. Use **Send** only after reviewing those settings.
 
 For source development use Node.js **24** and npm:
 
