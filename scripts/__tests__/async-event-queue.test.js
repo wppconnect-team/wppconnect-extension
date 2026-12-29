@@ -107,3 +107,19 @@ test('queued items run sequentially and batch status only counts its own items',
   assert.equal(batchStatus.totalItems, 2)
   assert.equal(batchStatus.isProcessing, false)
 })
+
+test('status trims successful item payloads while keeping failed retry data', async () => {
+  const { AsyncEventQueue } = await import(moduleUrl)
+  const queue = new AsyncEventQueue()
+  const successful = { contact: '5511999999999', message: 'hello', attachment: { base64: 'x'.repeat(200) }, buttons: [{ text: 'ok' }], delay: 0.01, hash: 7 }
+  const failed = { contact: '5511888888888', message: 'retry me', attachment: null, buttons: [], delay: 2, hash: 9 }
+
+  queue.add({ eventHandler: async () => {}, detail: successful })
+  queue.add({ eventHandler: async () => { throw new Error('Number not on WhatsApp') }, detail: failed })
+  await waitFor(() => !queue.getStatus().isProcessing)
+
+  const status = queue.getStatus()
+  assert.equal(status.items.length, 2)
+  assert.deepEqual(status.items[0], { detail: { contact: '5511999999999' }, elapsedTime: status.items[0].elapsedTime })
+  assert.deepEqual(status.items[1], { detail: failed, elapsedTime: status.items[1].elapsedTime, error: 'Number not on WhatsApp' })
+})
