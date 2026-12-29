@@ -55,3 +55,18 @@ test('summarizes total, unique, duplicated and invalid contacts consistently', a
     invalid: 1
   })
 })
+
+test('contact summary memo reuses the previous summary until input or prefix changes', async () => {
+  const { createContactSummaryMemo } = await import(moduleUrl)
+  const summarize = createContactSummaryMemo()
+  const first = summarize('1234567, 1234567', 55)
+
+  assert.deepEqual(first, { total: 2, unique: 1, duplicated: 1, invalid: 0 })
+  assert.equal(summarize('1234567, 1234567', 55), first)
+  const changedPrefix = summarize('1234567, 1234567', 0)
+  assert.notEqual(changedPrefix, first)
+  assert.deepEqual(changedPrefix, { total: 2, unique: 0, duplicated: 0, invalid: 2 })
+  const changedInput = summarize('1234567', 55)
+  assert.notEqual(changedInput, first)
+  assert.deepEqual(changedInput, { total: 1, unique: 1, duplicated: 0, invalid: 0 })
+})

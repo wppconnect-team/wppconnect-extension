@@ -19,7 +19,7 @@ import ArchiveForm from './components/organisms/ArchiveForm';
 import LanguageForm from './components/organisms/LanguageForm';
 import MessageButtonsForm from './components/organisms/MessageButtonsForm';
 import MessageForm from './components/organisms/MessageForm';
-import { parseContactInput, summarizeContactInput } from './utils/contacts';
+import { createContactSummaryMemo, parseContactInput } from './utils/contacts';
 import { collectFailedMessages } from './utils/queueRetry';
 import { createLogClient } from './utils/LogStore';
 
@@ -976,7 +976,8 @@ class Popup extends Component<{}, PopupState> {
     this.setState({ labAttachment: null });
   }
 
-  getContactSummary = () => summarizeContactInput(this.state.contacts, this.state.bulkDraft.prefix);
+  contactSummaryMemo = createContactSummaryMemo();
+  getContactSummary = () => this.contactSummaryMemo(this.state.contacts, this.state.bulkDraft.prefix);
 
   parseContacts = (prefix: number) => {
     const parsed = parseContactInput(this.state.contacts, prefix);
@@ -2247,11 +2248,11 @@ class Popup extends Component<{}, PopupState> {
 
   renderActionFields() {
     const selectedAction = this.getSelectedAction();
-    const summary = this.getContactSummary();
 
     if (!selectedAction) return null;
 
     if (selectedAction.value === 'sendMessage') {
+      const summary = this.getContactSummary();
       return <form onSubmit={this.handleSubmit} className="mt-4 space-y-3">
         <div className="flex gap-3 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">
           <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
