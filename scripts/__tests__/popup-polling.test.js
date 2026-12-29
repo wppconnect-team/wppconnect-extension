@@ -134,7 +134,68 @@ test('poller uses the active or idle delay after each completed run', async () =
   await flush()
   assert.equal(calls, 3)
   assert.deepEqual(fake.delays(), [3000])
-})
+});
+
+test('poller uses the latest successful status response so the first active queue or archive poll starts fast', async () => {
+  const { createSingleFlightPoller } = await import(pollingUrl)
+
+  for (const scope of ['queue', 'archive']) {
+    const fake = createFakeTimers()
+    let calls = 0
+    let committedProcessing = false
+
+    const poller = createSingleFlightPoller({
+      task: () => {
+        calls += 1
+        const status = { isProcessing: calls === 1 }
+        // React has not committed the state update when the poller schedules next.
+        queueMicrotask(() => { committedProcessing = status.isProcessing })
+        return status
+      },
+      getDelayMs: status => (status?.isProcessing ? 500 : 5000),
+      timers: fake.timers
+    })
+
+    poller.start()
+    await flush()
+    assert.equal(calls, 1, `${scope}: first request runs immediately`)
+    assert.equal(committedProcessing, true)
+    assert.deepEqual(fake.delays(), [500], `${scope}: first active response must schedule the active delay`)
+
+    assert.equal(fake.fireNext(), true)
+    await flush()
+    assert.equal(calls, 2, `${scope}: second request runs after active delay`)
+    assert.deepEqual(fake.delays(), [5000], `${scope}: idle response backs off`)
+  }
+});
+
+test('poller keeps the delay from the latest successful status when a refresh fails', async () => {
+  const { createSingleFlightPoller } = await import(pollingUrl)
+  const fake = createFakeTimers()
+  const errors = []
+  let calls = 0
+
+  const poller = createSingleFlightPoller({
+    task: () => {
+      calls += 1
+      if (calls === 1) return { isProcessing: true }
+      return Promise.reject(new Error('temporary disconnect'))
+    },
+    getDelayMs: status => (status?.isProcessing ? 500 : 5000),
+    timers: fake.timers,
+    onError: error => errors.push(error)
+  })
+
+  poller.start()
+  await flush()
+  assert.deepEqual(fake.delays(), [500])
+
+  assert.equal(fake.fireNext(), true)
+  await flush()
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0].message, 'temporary disconnect')
+  assert.deepEqual(fake.delays(), [500], 'failed refresh keeps the last successful active delay')
+});
 
 test('poller trigger runs immediately, cancels the pending timer, and stop cancels everything', async () => {
   const { createSingleFlightPoller } = await import(pollingUrl)

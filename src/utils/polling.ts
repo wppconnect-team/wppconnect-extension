@@ -5,9 +5,9 @@ export type PollerTimers = {
   clearTimeout: (handle: PollerTimerHandle) => void;
 };
 
-export type SingleFlightPollerOptions = {
-  task: () => Promise<void> | void;
-  getDelayMs: () => number;
+export type SingleFlightPollerOptions<TaskResult = void> = {
+  task: () => Promise<TaskResult> | TaskResult;
+  getDelayMs: (lastResult: TaskResult | undefined) => number;
   timers?: PollerTimers;
   onError?: (error: unknown) => void;
 };
@@ -39,18 +39,19 @@ const defaultTimers: PollerTimers = {
  * follow-up run. This prevents slow extension messages from piling up behind
  * a short interval and prevents stale responses from overtaking newer ones.
  */
-export function createSingleFlightPoller({
+export function createSingleFlightPoller<TaskResult = void>({
   task,
   getDelayMs,
   timers = defaultTimers,
   onError
-}: SingleFlightPollerOptions): SingleFlightPoller {
+}: SingleFlightPollerOptions<TaskResult>): SingleFlightPoller {
   let active = false;
   let running = false;
   let timerHandle: PollerTimerHandle;
   let hasTimer = false;
   let rerunRequested = false;
   let generation = 0;
+  let latestResult: TaskResult | undefined;
 
   const clearScheduled = () => {
     if (!hasTimer) return;
@@ -68,7 +69,7 @@ export function createSingleFlightPoller({
       timerHandle = undefined;
       if (!active || runGeneration !== generation) return;
       void run(runGeneration);
-    }, Math.max(0, getDelayMs()));
+    }, Math.max(0, getDelayMs(latestResult)));
   };
 
   const run = async (runGeneration: number): Promise<void> => {
@@ -77,7 +78,7 @@ export function createSingleFlightPoller({
     let failure: unknown;
     let failed = false;
     try {
-      await task();
+      latestResult = await task();
     } catch (error) {
       failure = error;
       failed = true;

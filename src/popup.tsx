@@ -616,11 +616,11 @@ class Popup extends Component<{}, PopupState> {
 
   queuePoller = createSingleFlightPoller({
     task: () => this.refreshQueueStatus(),
-    getDelayMs: () => getStatusPollDelayMs(Boolean(this.state.status?.isProcessing))
+    getDelayMs: status => getStatusPollDelayMs(Boolean(status?.isProcessing))
   });
   archivePoller = createSingleFlightPoller({
     task: () => this.refreshArchiveStatus(),
-    getDelayMs: () => getStatusPollDelayMs(Boolean(this.state.archiveStatus?.isProcessing))
+    getDelayMs: archiveStatus => getStatusPollDelayMs(Boolean(archiveStatus?.isProcessing))
   });
   logsPoller = createSingleFlightPoller({
     task: () => this.refreshLogs(),
@@ -722,7 +722,7 @@ class Popup extends Component<{}, PopupState> {
     }
   }
 
-  refreshQueueStatus = async () => {
+  refreshQueueStatus = async (): Promise<QueueStatus> => {
     try {
       const status = await PopupMessageManager.sendMessage(ChromeMessageTypes.QUEUE_STATUS, undefined);
       this.setState(prevState => {
@@ -735,11 +735,13 @@ class Popup extends Component<{}, PopupState> {
         }
         return { status, queuePaused, connectionError };
       });
+      return status;
     } catch (error) {
       this.setState({
         connectionReady: false,
         connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel
       });
+      throw error;
     }
   }
 
@@ -747,7 +749,7 @@ class Popup extends Component<{}, PopupState> {
     this.queuePoller.trigger();
   }
 
-  refreshArchiveStatus = async () => {
+  refreshArchiveStatus = async (): Promise<ArchiveStatus> => {
     try {
       const archiveStatus = await PopupMessageManager.sendMessage(ChromeMessageTypes.ARCHIVE_STATUS, undefined);
       this.setState(prevState => {
@@ -757,6 +759,7 @@ class Popup extends Component<{}, PopupState> {
         }
         return { archiveStatus, connectionError };
       });
+      return archiveStatus;
     } catch (error) {
       if (this.state.activeOperation === 'archive') {
         this.setState({
@@ -768,6 +771,7 @@ class Popup extends Component<{}, PopupState> {
           connectionError: error instanceof Error ? error.message : this.whatsappConnectionHelpLabel
         });
       }
+      throw error;
     }
   }
 
