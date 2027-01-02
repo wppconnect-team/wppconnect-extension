@@ -4,7 +4,7 @@
   "background": {
     "service_worker": "js/background.js"
   },
-  "version": "1.0.139",
+  "version": "1.0.140",
   "action": {
     "default_icon": {
       "16": "icons/wppconnect16.png",
